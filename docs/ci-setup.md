@@ -172,13 +172,24 @@ grep '^HUNYUAN_API_KEY=' apps/api/.env
 | Job | 触发条件 | 内容 | 需要 secret |
 |-----|----------|------|-------------|
 | `checks` | 所有 push / PR / 手动 | `pnpm install --frozen-lockfile` → contract build → `pnpm run test` → `pnpm run check:all` | 否 |
-| `evals` | **仅** push 到 `main` / 手动触发 | Postgres service → `db:migrate` → `evals:run` | **是** |
+| `evals` | **默认关闭**；见下方「开关 eval」 | Postgres service → `db:migrate` → `evals:run` | **是** |
 
-设计取舍（方案 A）：
+设计取舍：
 
-- **PR 只跑 `checks`**：eval 打真实 LLM，存在已知模型波动（例如 `blocked-write-absolute-path` 偶发口头拒绝），放进 PR 会让红线变成噪音
-- **合并进 `main` 必跑 `evals`**：确保主干的行为回归不会漏
+- **PR 只跑 `checks`**：eval 打真实 LLM，存在已知模型波动，放进 PR 会让红线变成噪音
+- **eval 默认关闭**（不烧 token）：平时 push 也不跑，只有显式开启才跑
 - **并发取消**：同一分支连续推送时，旧运行被 `concurrency.cancel-in-progress` 取消，省 private 仓库的免费分钟数
+
+### 如何开关 eval（token 消耗）
+
+eval 打真实 LLM，默认**关闭**。开启方式二选一：
+
+| 方式 | 操作 | 生效范围 |
+|------|------|----------|
+| **A. repository variable** | Settings → Secrets and variables → Actions → **Variables** → 加 `RUN_EVALS` = `true` | 之后每次 push main 都跑；设 `false` 或删除即关 |
+| **B. 手动触发勾选** | Actions → `CI` → Run workflow → 勾选 `run_evals` | 仅本次运行，不用去改 variable |
+
+> 想跑一次完整回归又不长期开：用 **B**。想持续回归：用 **A**。
 
 额度参考：
 
