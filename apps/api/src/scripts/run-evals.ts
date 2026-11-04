@@ -130,19 +130,34 @@ interface EvalCaseResult {
   taskId: string;
   passed: boolean;
   failures: string[];
+  /** 本 case 各次执行（含重试）的耗时之和 */
   durationMs: number;
   summary: string | null;
   taskStatus: "succeeded" | "failed" | "cancelled";
   errorCode: string | null;
   toolCalls: EvalToolCallSnapshot[];
+  /**
+   * 实际执行次数：1 = 一次通过；>1 = 曾失败后重试。
+   * 配合 `--retry-failed N`（flaky retry，容错重试）：LLM 输出天然有波动，
+   * 偶发失败重跑一次多半恢复；真正回归会连续失败，重试也拦不住。
+   */
+  attempts: number;
+  /** attempts > 1 时为 true，用于在报告里一眼看出哪些 case 是重试救回来的 */
+  retried: boolean;
 }
 
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-/** 解析 `evals:run` 的 argv：可选 cases 文件路径 + `--id <caseId>` / `--id=<caseId>` */
-function parseEvalCliArgs(argv: string[]): { casesPath: string | null; caseId: string | null } {
+/** 解析 `evals:run` 的 argv：可选 cases 文件路径 + `--id <caseId>` / `--retry-failed <N>` */
+function parseEvalCliArgs(argv: string[]): {
+  casesPath: string | null;
+  caseId: string | null;
+  /** 失败 case 的额外重试次数（flaky retry）；默认 1，0 = 关闭 */
+  retryFailed: number;
+} {
   let casesPath: string | null = null;
   let caseId: string | null = null;
+  let retryFailed = 1;
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -178,8 +193,25 @@ function parseEvalCliArgs(argv: string[]): { casesPath: string | null; caseId: s
       continue;
     }
 
+    if (arg === "--retry-failed") {
+      const value = argv[index + 1];
+
+      if (!value || value.startsWith("--")) {
+        throw new Error('Missing value for --retry-failed. Example: pnpm run evals:run -- --retry-failed 1');
+      }
+
+      retryFailed = parseRetryCount(value);
+      index += 1;
+      continue;
+    }
+
+    if (arg.startsWith("--retry-failed=")) {
+      retryFailed = parseRetryCount(arg.slice("--retry-failed=".length));
+      continue;
+    }
+
     if (arg.startsWith("--")) {
-      throw new Error(`Unknown eval flag: ${arg}. Supported: --id <caseId>`);
+      throw new Error(`Unknown eval flag: ${arg}. Supported: --id <caseId>, --retry-failed <N>`);
     }
 
     // 第一个非 flag 参数当作 cases json 路径；其余位置参数拒绝，避免静默忽略
@@ -190,7 +222,18 @@ function parseEvalCliArgs(argv: string[]): { casesPath: string | null; caseId: s
     casesPath = arg;
   }
 
-  return { casesPath, caseId };
+  return { casesPath, caseId, retryFailed };
+}
+
+/** 校验 --retry-failed 的值：必须是 >=0 的整数；非法回退报错（不静默用默认值） */
+function parseRetryCount(raw: string): number {
+  const parsed = Number(raw);
+
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new Error(`Invalid --retry-failed value: ${raw}. Must be a non-negative integer (0 = off).`);
+  }
+
+  return parsed;
 }
 
 /** [1] 入口：加载 cases → 逐条跑 TaskRunner → evaluateCase → 写报告 */
@@ -201,7 +244,7 @@ async function main(): Promise<void> {
   await verifyPgConnection(pool);
   await ensureRagIndexIfNeeded(config, pool);
   // 未连上 DB 时 TaskRunner 会秒失败且 errorCode 全是 INTERNAL_ERROR，先预检便于排查。
-  const { casesPath: casesPathArg, caseId } = parseEvalCliArgs(process.argv.slice(2));
+  const { casesPath: casesPathArg, caseId, retryFailed } = parseEvalCliArgs(process.argv.slice(2));
   const casesPath = casesPathArg ?? path.join(apiRoot, "evals/cases/basic-agent-cases.json");
   const reportDir = path.join(apiRoot, "evals/reports");
 
@@ -229,71 +272,35 @@ async function main(): Promise<void> {
   const results: EvalCaseResult[] = [];
 
   for (const testCase of cases) {
-    const taskId = `eval-${testCase.id}-${Date.now()}`;
-    const startedAt = Date.now();
-    logger.info("Eval case started", { caseId: testCase.id, taskId });
+    // flaky retry（容错重试）：LLM 输出有波动，偶发失败重跑一次多半恢复；真正回归会连续失败，
+    // 重试也拦不住。attempts 从 1 起；durationMs 累加各次耗时；最终以最后一次执行结果为准。
+    const maxAttempts = retryFailed + 1;
+    let finalResult!: EvalCaseResult;
+    let totalDurationMs = 0;
+    let attempts = 0;
 
-    let summary: string | null = null;
-    let toolCalls: EvalCaseResult["toolCalls"] = [];
-    let taskStatus: EvalCaseResult["taskStatus"] = "succeeded";
-    let errorCode: string | null = null;
-    let assertTaskId = taskId;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      attempts = attempt;
+      const result = await executeCase(testCase, runner, memory, logger, config.agentReflection);
+      totalDurationMs += result.durationMs;
 
-    try {
-      const result = await runEvalCase(testCase, taskId, runner, memory);
-
-      summary = result.summary;
-      toolCalls = result.toolCalls;
-      assertTaskId = result.assertTaskId;
-    } catch (error: unknown) {
-      const appError = classifyError(error);
-      errorCode = appError.code;
-      // E.8：超时/取消落 cancelled，与工具业务 failed 区分
-      taskStatus = isTaskCancellation(appError) ? "cancelled" : "failed";
-
-      // 工具失败时 Planner 会 throw，内存 toolCalls 为空；从 DB 还原含 failed 的尝试记录。
-      if (toolCalls.length === 0) {
-        toolCalls = await loadToolCallsFromDb(memory, assertTaskId);
+      if (result.passed || attempt === maxAttempts) {
+        finalResult = result;
+        break;
       }
+
+      // Logger 只有 info / error 两级；重试意味着首次失败，用 error 级别让它在默认过滤下也可见
+      logger.error("Eval case failed, retrying", {
+        caseId: testCase.id,
+        attempt,
+        failures: result.failures,
+      });
     }
 
-    if (toolCalls.length === 0) {
-      toolCalls = await loadToolCallsFromDb(memory, assertTaskId);
-    }
-
-    // E.12：路由断言读 planner_steps（与 GET /tasks plannerTrace 同源）
-    const plannerSteps = await memory.listTaskPlannerSteps(assertTaskId);
-
-    const durationMs = Date.now() - startedAt;
-    const failures = evaluateCase(
-      testCase,
-      summary,
-      toolCalls,
-      taskStatus,
-      errorCode,
-      plannerSteps,
-      config.agentReflection,
-    );
-
-    results.push({
-      id: testCase.id,
-      taskId,
-      passed: failures.length === 0,
-      failures,
-      durationMs,
-      summary,
-      taskStatus,
-      errorCode,
-      toolCalls,
-    });
-
-    logger.info("Eval case finished", {
-      caseId: testCase.id,
-      taskId,
-      passed: failures.length === 0,
-      durationMs,
-      failures,
-    });
+    finalResult.durationMs = totalDurationMs;
+    finalResult.attempts = attempts;
+    finalResult.retried = attempts > 1;
+    results.push(finalResult);
   }
 
   const report = {
@@ -316,6 +323,87 @@ async function main(): Promise<void> {
     // 有失败用例时非零退出，方便 CI / shell 脚本感知回归结果。
     process.exitCode = 1;
   }
+}
+
+/**
+ * [2] 执行单条 case 并断言，返回结果（attempts 初始 1，retried 初始 false）。
+ * 从 main 抽出是为了支持 flaky retry：失败时整条重跑一次，而不是原地放宽断言。
+ * 每次调用都会新开 taskId / session，重试之间互不干扰。
+ */
+async function executeCase(
+  testCase: EvalCase,
+  runner: ReturnType<typeof createAgentRuntime>["runner"],
+  memory: ReturnType<typeof createAgentRuntime>["memory"],
+  logger: ReturnType<typeof createAgentRuntime>["logger"],
+  agentReflection: boolean,
+): Promise<EvalCaseResult> {
+  const taskId = `eval-${testCase.id}-${Date.now()}`;
+  const startedAt = Date.now();
+  logger.info("Eval case started", { caseId: testCase.id, taskId });
+
+  let summary: string | null = null;
+  let toolCalls: EvalCaseResult["toolCalls"] = [];
+  let taskStatus: EvalCaseResult["taskStatus"] = "succeeded";
+  let errorCode: string | null = null;
+  let assertTaskId = taskId;
+
+  try {
+    const result = await runEvalCase(testCase, taskId, runner, memory);
+
+    summary = result.summary;
+    toolCalls = result.toolCalls;
+    assertTaskId = result.assertTaskId;
+  } catch (error: unknown) {
+    const appError = classifyError(error);
+    errorCode = appError.code;
+    // E.8：超时/取消落 cancelled，与工具业务 failed 区分
+    taskStatus = isTaskCancellation(appError) ? "cancelled" : "failed";
+
+    // 工具失败时 Planner 会 throw，内存 toolCalls 为空；从 DB 还原含 failed 的尝试记录。
+    if (toolCalls.length === 0) {
+      toolCalls = await loadToolCallsFromDb(memory, assertTaskId);
+    }
+  }
+
+  if (toolCalls.length === 0) {
+    toolCalls = await loadToolCallsFromDb(memory, assertTaskId);
+  }
+
+  // E.12：路由断言读 planner_steps（与 GET /tasks plannerTrace 同源）
+  const plannerSteps = await memory.listTaskPlannerSteps(assertTaskId);
+
+  const durationMs = Date.now() - startedAt;
+  const failures = evaluateCase(
+    testCase,
+    summary,
+    toolCalls,
+    taskStatus,
+    errorCode,
+    plannerSteps,
+    agentReflection,
+  );
+
+  logger.info("Eval case finished", {
+    caseId: testCase.id,
+    taskId,
+    passed: failures.length === 0,
+    durationMs,
+    failures,
+  });
+
+  return {
+    id: testCase.id,
+    taskId,
+    passed: failures.length === 0,
+    failures,
+    durationMs,
+    summary,
+    taskStatus,
+    errorCode,
+    toolCalls,
+    attempts: 1,
+    retried: false,
+  };
 }
 
 async function loadCases(filePath: string): Promise<EvalCase[]> {

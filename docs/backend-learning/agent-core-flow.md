@@ -400,9 +400,12 @@ HUNYUAN_API_KEY=<TokenHub 控制台 Key>
 ### 学习期模型顺序（由弱到强）
 
 这不是不同厂商的统一 benchmark 名次，而是按本项目的 Agent 工具调用适配度与模型代际排出的试用顺序。
-每个模型的免费额度用完后，把 `.env` 的 `HUNYUAN_MODEL` 改为上一位；工具调用不稳定时可直接回退到已验证的 `deepseek-v4-flash`。
+每个模型的免费额度用完后，把 `.env` 的 `HUNYUAN_MODEL` 改为下一位；工具调用不稳定时可直接回退到已验证的 `deepseek-v4-flash`。
 
-1. `minimax-m2.5`（当前）
+> 列表里的模型名是「代际简称」，实际填进 `.env` 的 id 以 `GET /v1/models` 返回为准（可能带日期/厂商前缀）。
+> 例如 `deepseek-v4-flash` 现在的 id 是 `deepseek-v4-flash-202605`。
+
+1. `minimax-m2.5`（已用完额度）
 2. `kimi-k2.5`
 3. `deepseek-v3.2`
 4. `glm-5`
@@ -412,8 +415,8 @@ HUNYUAN_API_KEY=<TokenHub 控制台 Key>
 8. `glm-5.1`
 9. `hy3`
 10. `hy3-preview`
-11. `qwen3.5-flash`
-12. `deepseek-v4-flash`
+11. `qwen3.5-flash`（已用完额度，2026-10-31 返回 402）
+12. `deepseek-v4-flash`（当前，id：`deepseek-v4-flash-202605`）
 13. `mimo-v2.5-pro`
 14. `glm-5.2`
 15. `kimi-k3`

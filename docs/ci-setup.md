@@ -69,7 +69,7 @@ cp apps/api/.env.example apps/api/.env
 
 ```bash
 HUNYUAN_API_KEY=sk-xxxxxxxx
-HUNYUAN_MODEL=qwen3.5-flash
+HUNYUAN_MODEL=deepseek-v4-flash-202605
 HUNYUAN_BASE_URL=https://tokenhub.tencentmaas.com/v1
 ```
 
@@ -97,12 +97,16 @@ curl -s -o /dev/null -w "%{http_code}\n" \
 
 ### 1.5 关于模型与编排模式
 
-CI 里写死了 `HUNYUAN_MODEL=qwen3.5-flash` + `AGENT_ORCHESTRATION=single`，原因是：
+CI 里固定 `HUNYUAN_MODEL=deepseek-v4-flash-202605` + `AGENT_ORCHESTRATION=single`，原因是：
 
-- `qwen3.5-flash` 不支持 Supervisor 路由所需的 `tool_choice=required`（会 400）
-- `single` 模式下 `multi-route-*` 这几条多 Agent 用例会被自动跳过，属**预期行为**，不是失败
+- 学习期「先用差一点的模型」：deepseek-v4-flash 是 flash 档（廉价/低质量），工具选择、反思、注入等行为差异更明显，便于观察防护前后对照
+- 它是「学习期模型顺序」列表第 12 位（qwen3.5-flash 之后），见 `docs/backend-learning/agent-core-flow.md`
+- 客户端对 `deepseek-` 前缀自动传 `thinking: disabled`（关闭 reasoning），否则 reasoning 会干扰 `tool_choice`
+- `single` 模式下 `multi-route-*` 这些多 Agent 用例会被自动跳过，属**预期行为**，不是失败
 
-想换模型（例如 `minimax-m2.5` 抗注入更强）时，需要**同时**判断它是否支持 supervisor，否则 CI 会挂在路由步。可参考 `apps/api/.env.example` 里的注释。
+**历史沿革**：`minimax-m2.5` → `qwen3.5-flash`（E.14 注入对照）→ 2026-10-31 qwen 免费额度耗尽（402）→ `deepseek-v4-flash`（列表第 12 位，id 带日期后缀 `deepseek-v4-flash-202605`）。
+
+**换模型的两个前提**：① 有免费额度（`GET /v1/models` 先列可用模型）；② 判断是否支持 supervisor 的 `tool_choice=required`（qwen 曾因此 400；deepseek-v4-flash 关闭 thinking 后可支持，但学习期保守用 single）。顺序见 `docs/backend-learning/agent-core-flow.md`。
 
 ---
 
@@ -119,7 +123,7 @@ CI 用的是后者——在 job 的 `env:` 段注入：
 env:
   DATABASE_URL: postgres://agent:agent@127.0.0.1:5432/agent_app
   HUNYUAN_API_KEY: ${{ secrets.HUNYUAN_API_KEY }}
-  HUNYUAN_MODEL: qwen3.5-flash
+  HUNYUAN_MODEL: deepseek-v4-flash-202605
   HUNYUAN_BASE_URL: https://tokenhub.tencentmaas.com/v1
   AGENT_ORCHESTRATION: single
 ```
@@ -209,6 +213,7 @@ grep '^HUNYUAN_API_KEY=' apps/api/.env
 | `Missing HUNYUAN_API_KEY` | 上一步预检被跳过（旧版本 workflow） | 确认用的是当前 `ci.yml` |
 | `ECONNREFUSED 127.0.0.1:5432` | Postgres 还没起来就跑了 migrate | 确认 `services.postgres.options` 里的 healthcheck 没被删 |
 | `401 invalid api key` | Key 错 / 用了旧混元 Key / secret 填错 | 本地按 [§1.4](#14-零成本验证-key-是否有效) 验证同一个值 |
+| `402 ... free trial quota ... exhausted` | **该模型免费额度用尽**（各模型额度彼此独立） | 换一个还有额度的模型：`GET /v1/models` 看列表 → 改 `.env` 的 `HUNYUAN_MODEL` + CI 里同名字段 |
 | `429` 或超时 | 免费额度用尽，或模型侧限流 | 换模型；本地先确认额度 |
 | eval 有 1–2 条失败但本地全绿 | 模型行为波动（已知 flakiness） | 下载 artifact 看 `failures[]` 的 `taskId`，本地 `pnpm run task:replay -- <taskId>` 复现 |
 | `doc-summary` case 失败 | 这是唯一**依赖外网**的用例：它会真实 `http_fetch` 腾讯云文档页；CI 出网受限或页面结构变化都会失败 | 本地复跑同一命令确认；长期方案是把该用例改为本地 fixture（未做） |
@@ -234,7 +239,7 @@ AGENT_ORCHESTRATION=single \
 AGENT_REFLECTION=true \
 PROMPT_INJECTION_GUARD=true \
 SEARCH_DOCS_MODE=keyword \
-HUNYUAN_MODEL=qwen3.5-flash \
+HUNYUAN_MODEL=deepseek-v4-flash-202605 \
 pnpm run evals:run
 ```
 

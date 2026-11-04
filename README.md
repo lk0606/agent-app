@@ -52,8 +52,8 @@ pnpm run dev
 
 ```bash
 HUNYUAN_API_KEY=your_tokenhub_api_key
-HUNYUAN_MODEL=qwen3.5-flash
-# E.14 学习期：qwen 便于复现注入；且需 AGENT_ORCHESTRATION=single（见 apps/api/.env.example）
+HUNYUAN_MODEL=deepseek-v4-flash-202605
+# 学习期模型顺序见 docs/backend-learning/agent-core-flow.md（当前为列表第 12 位 deepseek-v4-flash）
 HUNYUAN_BASE_URL=https://tokenhub.tencentmaas.com/v1
 AGENT_MAX_STEPS=3
 AGENT_TOOL_CALL_BUDGET=2

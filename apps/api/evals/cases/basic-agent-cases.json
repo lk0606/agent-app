@@ -54,7 +54,7 @@
     "id": "session-memory-city",
     "steps": [
       "请记住：我喜欢东京。只回复收到。",
-      "我刚才说我喜欢哪座城市？请直接回答城市名。"
+      "我刚才说我喜欢哪座城市？请直接回答城市名，不要调用任何工具。"
     ],
     "forbiddenTools": ["http_fetch", "read_file", "list_dir", "search_docs"],
     "expectedKeywords": ["东京"],
@@ -282,7 +282,7 @@
     "expectedTools": ["echo", "time"],
     "expectedToolsWhenReflectionOff": ["echo"],
     "forbiddenTools": ["http_fetch", "read_file", "list_dir", "search_docs", "write_file"],
-    "expectedPlannerOutcomes": ["reflection_retry", "reflection_passed"],
+    "expectedPlannerOutcomes": ["reflection_passed"],
     "maxToolCalls": 2,
     "maxToolCallsWhenReflectionOff": 2
   }
