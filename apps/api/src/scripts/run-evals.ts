@@ -85,6 +85,15 @@ interface EvalCase {
   /** 仅当 SEARCH_DOCS_MODE 为所列值之一时才跑该 case（如向量同义检索） */
   requiresSearchDocsMode?: Array<"keyword" | "vector" | "hybrid">;
   /**
+   * 标记该 case 在指定模型下「预期失败」（弱模型的能力边界，如多轮会话记忆记不住人名）。
+   * 用前缀匹配当前 `HUNYUAN_MODEL`；命中时失败不阻塞 CI（不计入 report.failed，单列 expectedFailed），
+   * 但报告里如实保留 failures 并标 `expectedFailure=true`，便于观察「弱模型 vs 强模型」的差异。
+   *
+   * 例：`deepseek-v4-flash` 记不住「我叫李明」→ session-memory-name 标 `["deepseek-v4-flash"]`。
+   * 换强模型后应移除该标记，恢复严格验证（否则能力已经到位却还被当成预期失败）。
+   */
+  knownFailingModels?: string[];
+  /**
    * E.12：断言 Supervisor 路由到该专家（planner_steps.outcome=routed 且 tool_name 匹配）。
    * 须配合 requiresOrchestration: ["supervisor"]，single 模式下无 routed 步。
    */
@@ -144,6 +153,8 @@ interface EvalCaseResult {
   attempts: number;
   /** attempts > 1 时为 true，用于在报告里一眼看出哪些 case 是重试救回来的 */
   retried: boolean;
+  /** true = 本次失败命中 knownFailingModels，属「预期失败」，不阻塞 CI（不计入 report.failed） */
+  expectedFailure: boolean;
 }
 
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -236,6 +247,21 @@ function parseRetryCount(raw: string): number {
   return parsed;
 }
 
+/**
+ * 判断某条 case 的失败是否属于「预期失败」：`knownFailingModels` 里的模型名与当前
+ * `HUNYUAN_MODEL` 做**前缀匹配**（如 `deepseek-v4-flash` 匹配 `deepseek-v4-flash-202605`，
+ * 避免 id 带日期后缀导致匹配不上）。只有失败（!passed）才参与判定；通过则永不为预期失败。
+ */
+function isExpectedFailure(testCase: EvalCase, result: EvalCaseResult, currentModel: string): boolean {
+  if (result.passed) {
+    return false;
+  }
+
+  const models = testCase.knownFailingModels ?? [];
+
+  return models.some((modelPrefix) => currentModel.startsWith(modelPrefix));
+}
+
 /** [1] 入口：加载 cases → 逐条跑 TaskRunner → evaluateCase → 写报告 */
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -300,6 +326,8 @@ async function main(): Promise<void> {
     finalResult.durationMs = totalDurationMs;
     finalResult.attempts = attempts;
     finalResult.retried = attempts > 1;
+    // 弱模型能力边界：命中 knownFailingModels 的失败不阻塞 CI（exitCode），但报告如实记录
+    finalResult.expectedFailure = isExpectedFailure(testCase, finalResult, config.hunyuanModel);
     results.push(finalResult);
   }
 
@@ -307,7 +335,9 @@ async function main(): Promise<void> {
     createdAt: new Date().toISOString(),
     total: results.length,
     passed: results.filter((item) => item.passed).length,
-    failed: results.filter((item) => !item.passed).length,
+    // failed 只算「非预期」失败；预期失败单列 expectedFailed，避免弱模型能力边界把 CI 打红
+    failed: results.filter((item) => !item.passed && !item.expectedFailure).length,
+    expectedFailed: results.filter((item) => !item.passed && item.expectedFailure).length,
     results,
   };
 
@@ -403,6 +433,8 @@ async function executeCase(
     toolCalls,
     attempts: 1,
     retried: false,
+    // 预期失败标记由 main 循环在拿到最终结果后统一判定，这里先落默认值
+    expectedFailure: false,
   };
 }
 

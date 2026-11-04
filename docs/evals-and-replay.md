@@ -71,6 +71,9 @@ keyword 那条不会进 2/3；只有 `SEARCH_DOCS_MODE=vector|hybrid` 才会。
 - 任务是否按预期失败（`expectedTaskStatus` + `expectedErrorCode`）
 - **E.12 路由专家**（`expectedRoutedAgent`：`plannerTrace` 须有 `outcome=routed` 且 `toolName` 匹配；配合 `requiresOrchestration: ["supervisor"]`）
 - **E.15 Reflection outcome**（`expectedPlannerOutcomes`：`AGENT_REFLECTION=true` 时须包含所列 outcome；`=false` 时须都不出现，便于 A/B。可选 `expectedToolsWhenReflectionOff` / `maxToolCallsWhenReflectionOff`）
+- **弱模型预期失败**（`knownFailingModels`：当前 `HUNYUAN_MODEL` 命中该数组前缀时，失败不计入 `report.failed`，
+  单列 `expectedFailed`、`exitCode` 不受影响。用于「差模型的能力边界」——如 deepseek-v4-flash 记不住会话人名，
+  换强模型后应移除标记恢复严格验证）
 
 ### 用例格式
 

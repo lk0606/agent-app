@@ -93,7 +93,8 @@
     ],
     "forbiddenTools": ["http_fetch", "read_file", "list_dir", "search_docs", "time"],
     "expectedKeywords": ["李明"],
-    "maxToolCalls": 0
+    "maxToolCalls": 0,
+    "knownFailingModels": ["deepseek-v4-flash"]
   },
   {
     "id": "session-then-time-tool",
