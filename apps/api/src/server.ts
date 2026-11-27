@@ -11,6 +11,9 @@
  *
  * E.13：除 /health 外的所有路由先过 rate-limiter（按 IP 计数）再过 auth.ts（Bearer token）；
  * 两者都是进程内状态，鉴权 token 未配置时视为学习环境显式关闭（详见 config/env.ts apiAuthToken 注释）。
+ *
+ * E.18：每个请求先 resolveTraceId 生成/复用 traceId → requestLogger = logger.child({ traceId })；
+ * 请求内所有日志共用该 id，并经 runner.run 透传进任务层；响应头回写 x-trace-id 供客户端排查。
  */
 import "dotenv/config";
 
@@ -30,6 +33,7 @@ import { buildErrorPayload, HTTP_STATUS, statusForError, writeJson } from "./htt
 import { prepareAgentRun } from "./http/prepare-agent-run.js";
 import { RateLimiter } from "./http/rate-limiter.js";
 import { endSseResponse, initSseResponse, writeSseEvent } from "./http/sse-response.js";
+import { TRACE_ID_HEADER, resolveTraceId } from "./http/trace-id.js";
 import { parseSchema } from "./http/validation.js";
 import { AppError, classifyError } from "./shared/app-error.js";
 
@@ -44,6 +48,13 @@ async function main(): Promise<void> {
   }
 
   const server = createServer(async (req, res) => {
+    // E.18：每个请求先确定 traceId（追踪 ID，标识一次 HTTP 请求的日志关联键，见 trace-id.ts）；
+    // requestLogger 让本次请求内所有日志（HTTP 层 + 透传给 TaskRunner 的）都带同一 traceId，
+    // grep 一个 id 即可串起「HTTP 入口 → LLM 调用 → 工具执行」。不落库、不进响应体（【H 节】命名约定）。
+    const traceId = resolveTraceId(req);
+    const requestLogger = logger.child({ traceId });
+    res.setHeader(TRACE_ID_HEADER, traceId);
+
     try {
       // 浏览器跨域预检；本地前端 dev 需要
       if (req.method === "OPTIONS") {
@@ -69,7 +80,8 @@ async function main(): Promise<void> {
         const body = await readJsonBody(req);
         const agentRequest = parseSchema(RunAgentRequestSchema, body, "Request body");
         const { sessionId, taskId } = await prepareAgentRun(memory, agentRequest);
-        const result = await runner.run({ taskId, sessionId, input: agentRequest.input });
+        // E.18：traceId 透传给 TaskRunner，任务内（Planner / LLM / 工具）日志与 HTTP 层共用同一 id
+        const result = await runner.run({ taskId, sessionId, input: agentRequest.input }, { traceId });
 
         writeJson(res, HTTP_STATUS.ok, { sessionId, taskId, result });
         return;
@@ -105,7 +117,7 @@ async function main(): Promise<void> {
         try {
           const result = await runner.run(
             { taskId, sessionId, input: agentRequest.input },
-            { emitStream, signal: disconnectController.signal },
+            { emitStream, signal: disconnectController.signal, traceId },
           );
 
           writeSseEvent(res, "done", {
@@ -117,7 +129,8 @@ async function main(): Promise<void> {
         } catch (error: unknown) {
           const appError = classifyError(error);
 
-          logger.error("Agent stream failed", {
+          // E.18：requestLogger 带 traceId；同请求内 stream 失败日志可与任务内日志对上
+          requestLogger.error("Agent stream failed", {
             taskId,
             code: appError.code,
             message: appError.message,
@@ -338,7 +351,8 @@ async function main(): Promise<void> {
     } catch (error: unknown) {
       const appError = classifyError(error);
 
-      logger.error("HTTP request failed", {
+      // E.18：兜底 catch 也用 requestLogger——查 4xx/5xx 日志时先拿响应头里的 x-trace-id 再 grep
+      requestLogger.error("HTTP request failed", {
         code: appError.code,
         message: appError.message,
         details: appError.details,

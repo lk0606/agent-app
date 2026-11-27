@@ -53,9 +53,20 @@ export class TaskRunner {
       signal?: AbortSignal;
       /** 覆盖 defaultTimeoutMs；传正数启用超时 */
       timeoutMs?: number | null;
+      /**
+       * E.18：请求级 traceId（追踪 ID：标识一次 HTTP 请求的日志关联键，见 http/trace-id.ts）。
+       * 仅进日志（logger.child），不落库、不进 plannerTrace / metrics（【H 节】命名约定）。
+       * evals:run 等脚本直连 TaskRunner 不传 → 日志只有 taskId，属预期。
+       */
+      traceId?: string;
     },
   ): Promise<AgentResponse> {
-    const logger = this.deps.logger.child({ taskId: request.taskId });
+    // 子日志绑定：taskId 是任务主键（单次运行），traceId 是 HTTP 请求关联键；
+    // 无 HTTP 来源（脚本/eval）时省略 traceId，避免日志出现无意义的空字段
+    const logger = this.deps.logger.child({
+      taskId: request.taskId,
+      ...(options?.traceId ? { traceId: options.traceId } : {}),
+    });
     const metrics = new TaskMetricsCollector(request.taskId, this.deps.metricsPricing);
     const controller = new AbortController();
     this.deps.runningTasks.register(request.taskId, controller);

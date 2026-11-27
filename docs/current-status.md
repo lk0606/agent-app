@@ -2,7 +2,7 @@
 
 这是项目的**唯一进度状态源**。做完一项就更新一项，其他文档只保留设计细节，不再各自维护「已完成 / 下一步」。
 
-最后更新：2026-11-02（E.17 收尾：失败重试机制 + 按「学习期模型顺序」切到 deepseek-v4-flash 应对额度耗尽）
+最后更新：2026-11-05（E.18 手测独立成文 `docs/e18-manual-tests.md`；新增约定「每个可验收项必须有自己的 `docs/<编号>-manual-tests.md`」，已写入 `.cursor/rules/manual-test-cases.mdc`）
 
 ## 30 秒阅读指南
 
@@ -19,6 +19,7 @@
 | 你想知道… | 去看 |
 |-----------|------|
 | 怎么启动、怎么手测 | `docs/web-setup.md` |
+| **某个 E.x 的手测用例（独立手册）** | `docs/e<x>-manual-tests.md`（如 [`e18`](e18-manual-tests.md)、[`e16`](e16-manual-tests.md)） |
 | API 字段与示例 | `docs/http-api.md` |
 | Step 设计、技术选型 | `docs/fullstack-frontend-plan.md` |
 | 目录、env、infra 在哪 | 本文件 [【A 节】仓库结构](#a-仓库结构monorepo) |
@@ -48,7 +49,7 @@
 | `进行中` | 已开工、未验收（开工后可手动标上） |
 | `未开始` | 还没做 |
 
-**当前开发重点（后端优先）：** 后端 E.1–E.17 已交付；下一项为 E.18 请求级 `traceId`；前端 Step 2/4/5 已完成（独立 `/tasks/[taskId]` 页可选）。
+**当前开发重点（后端优先）：** 后端 E.1–E.18 已交付（P2 工程化收尾完成）；前端 Step 2/4/5 已完成（独立 `/tasks/[taskId]` 页可选）。下一阶段为 P3 可选增强（E.19 长期记忆 / E.20 RAG 调优 / E.21 Docker 部署），按兴趣挑。
 
 ---
 
@@ -57,7 +58,7 @@
 每完成一个可验收项：
 
 1. 在本文件对应条目把状态改为 `已完成` 或 `进行中`
-2. **在【E 节】对应任务下补充或更新「测试方法」「学习要点」「代码怎么读」**（见下方约定）
+2. **新建/更新独立手测手册 `docs/<编号>-manual-tests.md`，并在【E 节】对应任务下贴「测试方法」摘要 + 链接、「学习要点」「代码怎么读」**（见下方约定；摘要不替代手册）
 3. **在改动过的源码里补必要注释**（见下方「代码注释」约定；只注释非显而易见的业务/设计点）
 4. **新 API / 表 / 字段命名须符合 [【H 节】命名约定](#h-命名约定)**（避免与业界术语混淆）
 5. 若是 Step 级任务，同步改 `docs/fullstack-frontend-plan.md` 里该 Step 的「状态」小节（一行引用即可）
@@ -71,7 +72,7 @@
 | 块 | 写什么 |
 |----|--------|
 | **已交付** | 改了哪些文件 / 表 / 接口（ bullet 列表） |
-| **测试方法** | 见下方细则 |
+| **测试方法** | **独立手册 `docs/<编号>-manual-tests.md`** + 本节摘要/链接（见下方细则） |
 | **学习要点** | 本次主要概念、模式、和 Agent 工程的关系（3–5 条，偏「为什么」） |
 | **代码怎么读** | 建议阅读顺序（表格：顺序 → 文件 → 看什么）+ 一句心智模型或数据流 |
 | **代码注释** | 见下方「代码注释」约定（写在源码里，不重复贴进【E 节】） |
@@ -91,11 +92,13 @@ AI / 协作者交付任务时：**聊天里说明 + 源码注释 + 合并前写�
 
 示例位置（E.1/E.2 / E.10 已示范）：`run-evals.ts` 的 XOR 校验、`planner-agent.ts` 的 `recordStep`、`004_planner_steps.sql` 表头、`write-file-tool.ts` 的 JSON vs 两行分支旁注释 + 文件头两段顺序。
 
-**Cursor 规则：** `.cursor/rules/code-comments.mdc`（`alwaysApply: true`，每次改代码时 AI 自动遵循）。
+**Cursor 规则：** `.cursor/rules/code-comments.mdc`（`alwaysApply: true`，每次改代码时 AI 自动遵循）；`.cursor/rules/manual-test-cases.mdc`（`alwaysApply: true`：每次交付必须有独立手测手册，用例自包含 + ✅/❌ 判据）；`.cursor/rules/backend-first-learning.mdc`（`alwaysApply: true`：交付必须附「本次后端学习重点」块）。
 
 **学习路线规则：** `.cursor/rules/backend-first-learning.mdc` —— 前端仅作调试；每次交付须说明后端重点链路。
 
 ### 任务完成后的测试方法（固定约定）
+
+**硬性：每个可验收项都要有一份独立手测手册 `docs/<编号>-manual-tests.md`**（示例：[`docs/e16-manual-tests.md`](e16-manual-tests.md)、[`docs/e18-manual-tests.md`](e18-manual-tests.md)）。【E 节】只放**摘要 + 链接**，不把可执行用例埋在进度文档里——进度文档会越来越长，手册要能单独发给别人照着跑、也要能当下一个同类需求的模板。规则文件：`.cursor/rules/manual-test-cases.mdc`。
 
 每做完一项后端（或需要联调的前端）任务，**必须**在【E 节】写下可复制的验证步骤，至少包含：
 
@@ -121,7 +124,7 @@ AI / 协作者交付任务时：**聊天里说明 + 源码注释 + 合并前写�
 
 **路线：** 后端优先学习（见【E 节】与 `.cursor/rules/backend-first-learning.mdc`）。前端工作台仅辅助观察后端；日常用 `curl` + `evals:run` + `task:replay` 验证即可。
 
-**当前开发重点：** **E.17 CI 接入 eval 回归** 已完成（`checks` 每次 PR 跑、`evals` 合并进 main 跑）。**下一步：** 进入 E.18，实现请求级 `traceId` 并接入结构化日志。
+**当前开发重点：** **E.18 请求级 `traceId`** 已完成（2026-11-04）——每个 HTTP 请求生成/复用 `traceId`，HTTP 层与任务层日志共用，响应头回写 `x-trace-id`。**P0–P2 全部收官；下一步：** P3 可选增强按兴趣挑（见 [E.14+ 路线](#e14-后端后续路线候选未选定优先动手项)）。
 
 **前端何时再动：**
 
@@ -1542,6 +1545,7 @@ curl -s -X POST http://localhost:3000/agent/run -H 'content-type: application/js
 | **学习要点** | `maxRetries` 是首次调用之外的次数；SDK 重试与业务重试只能保留一层；幂等性是允许重试的必要条件但还需瞬态错误分类；取消信号必须同时打断 HTTP attempt 与 backoff sleep；流式输出以“首 token 是否已对外发送”为不可重放边界；attempt 日志与业务 `tool_calls` 分层，避免污染预算/eval/时间线 |
 | **代码怎么读** | 先读 `shared/retry.ts` 的通用循环 → `hunyuan-llm-client.ts` 的 LLM 错误判定/流式边界 → `tool.ts` 与 `tool-retry.ts` 的安全门 → `planner-agent.ts` 确认后执行、最终一次落库 → `http-fetch-tool.ts` 的状态码/取消分类 → `config/env.ts` 与 `create-agent-runtime.ts` 的配置注入 → `test/e16-retry.test.ts` 的验收样例 |
 | **学习笔记** | [`docs/backend-learning/retry-notes.md`](backend-learning/retry-notes.md)：名词解释、退避公式与示例、幂等安全边界、embedding 取消链路、读码顺序与复习自检 |
+| **独立手测手册** | [`docs/e16-manual-tests.md`](e16-manual-tests.md)：14 条自包含用例 + 判错速查 + 覆盖不到的边界 |
 
 ---
 
@@ -1732,13 +1736,85 @@ AGENT_ORCHESTRATION=single HUNYUAN_MODEL=deepseek-v4-flash-202605 pnpm run evals
 
 ---
 
+### E.18 请求级 `traceId`（结构化日志串联）
+
+| | |
+|--|--|
+| **状态** | 已完成（2026-11-04，P2 最后一项；P0–P2 至此收官） |
+| **目标** | 一次 HTTP 请求 → 多次 LLM 调用 → 多个工具执行的日志能用同一个 id 串起来；`grep <traceId>` 即可还原全链路，为未来接 OpenTelemetry 打基础 |
+| **改动范围** | 新增 `http/trace-id.ts`、`docs/e18-manual-tests.md`；`server.ts`、`runtime/task-runner.ts`；`docs/http-api.md` |
+| **定位** | **只进日志，不落库、不进 API 响应体**——与 `plannerTrace`（决策链，落库）、`metrics`（成本，落库）三概念分离（【H 节】命名约定） |
+
+#### 已交付
+
+| 项 | 说明 |
+|----|------|
+| **`resolveTraceId(req)`** | 每个请求进来先确定 traceId：客户端带合法 `x-trace-id` 头则复用（跨服务串联），否则 `randomUUID()` 生成；空串/超长（>128 字符）不信任，回退生成 |
+| **requestLogger** | `server.ts` 内 `logger.child({ traceId })`；本请求内所有 HTTP 层日志（stream 失败、兜底 catch）都带 traceId |
+| **透传任务层** | `runner.run(..., { traceId })` → `TaskRunner` 的 `logger.child({ taskId, traceId })`——Planner 决策、工具执行、metrics 落库日志全部携带同一 id |
+| **响应头回写** | 所有响应（含 OPTIONS / health）带 `x-trace-id`，客户端可记录后用于对日志 |
+| **脚本边界** | `evals:run` / `task:replay` 直连 TaskRunner 不传 traceId → 日志只有 `taskId`，无 HTTP 来源属预期 |
+| **独立手测手册** | [`docs/e18-manual-tests.md`](e18-manual-tests.md)：5 条自包含用例 + ✅/❌ + 无效判定 + 判错速查 + 覆盖不到的边界 + 验收记录 |
+
+#### 测试方法（摘要）
+
+> **完整手测手册（独立文档，5 条自包含用例 + ✅/❌ 判据 + 无效判定 + 判错速查 + 验收记录）：**
+> [`docs/e18-manual-tests.md`](e18-manual-tests.md)。本节只保留摘要，改动/复测一律以手册为准。
+
+**启动依赖：** PostgreSQL 已起、`apps/api/.env` 有有效 `HUNYUAN_API_KEY`；**E.18 无新表，不必迁移**。端口用 3099，避免与已在跑的 3000 冲突。
+
+**终端 A（保持运行）：**
+
+```bash
+cd /Users/lk/Documents/git/study/agent-app
+PORT=3099 pnpm run dev:server 2>&1 | tee /tmp/e18-server-3099.log
+```
+
+**终端 B（响应头 + 任务串联）：**
+
+```bash
+curl -s -o /dev/null -D - http://localhost:3099/health | grep -i '^x-trace-id:'
+curl -s -X POST http://localhost:3099/agent/run -H 'content-type: application/json' \
+  -H 'x-trace-id: e18-task-trace' \
+  --data '{"input":"请调用 echo 工具，原样返回 ok"}' -o /tmp/e18-task.json
+grep -c 'e18-task-trace' /tmp/e18-server-3099.log
+```
+
+- ✅ 响应头为 36 字符 UUID；`grep -c` ≥ 3（实测 6 条：`Task started` / `Planner step decided` / `Tool execution started` / `Tool execution finished` / `Task finished` / `Task metrics saved`）
+- ❌ 响应头为空 → `server.ts` 的 `setHeader` 未执行；`grep -c` 为 0 → traceId 没传进 `runner.run`，或 `task-runner.ts` 的 child 绑定被漏
+- 静态检查（零成本）：`pnpm --filter @agent-app/api check && pnpm run test` → `exit=0` 且 `pass 7`
+
+- **已知边界：** `Prompt injection guard` 等由 `HunyuanLlmClient` 打的日志使用构造时注入的进程级根 logger，**不带 traceId**；Agent 内部步骤日志已全覆盖。要全覆盖需把 requestLogger 一路传进 LLM 客户端，学习期不做。
+- **验收记录：** 2026-11-05 按独立手册 §1 的 5 条用例实测全过（期望值与实测输出见 [`e18-manual-tests.md`](e18-manual-tests.md) §4）。
+
+#### 学习要点
+
+1. **traceId 是「日志关联键」，不是新数据模型**：不建表、不加列、不进契约——只是给 logger 绑定字段。观测基础设施的最小实现往往就是「先让日志能串」。
+2. **客户端可注入是 W3C Trace Context 的习惯**：网关/上游服务生成 traceId 传下来，链路能跨进程串联；但必须校验长度/格式，不能把任意客户端输入塞进日志（日志注入风险）。
+3. **child logger 是上下文传播的低成本实现**：`logger.child({ traceId })` 在请求入口创建一次，往下传引用即可；对比 AsyncLocalStorage（隐式传播）——显式传参更啰嗦但可测试、无魔法，学习期选显式。
+4. **taskId 与 traceId 是两个主键**：一次 HTTP 请求只产生一个 task（当前场景恰好 1:1），但语义不同——taskId 是业务持久化主键，traceId 是请求级观测键；未来一个请求批量跑多个 task 时两者自然分离。
+5. **根 logger 的死角**：构造时注入的依赖（LLM 客户端）拿不到请求上下文，这是 DI 单例的固有局限；OTel 的 context 传播就是为解决它而生。
+
+#### 代码怎么读
+
+| 顺序 | 文件 | 看什么 |
+|------|------|--------|
+| 1 | `apps/api/src/http/trace-id.ts` | 文件头执行链路 [1][2][3]；复用 vs 生成 vs 不信任回退三段 |
+| 2 | `apps/api/src/server.ts` | 请求处理器开头 3 行：resolveTraceId → requestLogger → setHeader；两处 `requestLogger.error` 与 `runner.run(..., { traceId })` |
+| 3 | `apps/api/src/runtime/task-runner.ts` | `run()` options 的 `traceId?` 与 child 绑定的条件展开（脚本路径不带 traceId） |
+| 4 | `apps/api/src/shared/logger.ts` | `child(bindings)` 如何把绑定平铺进日志 payload（traceId 与 taskId 同级） |
+
+心智模型：`请求进来 → resolveTraceId → requestLogger(child) → HTTP 层日志 + runner.run 透传 → 任务内所有日志带同一 traceId → 响应头 x-trace-id 回给客户端`。
+
+---
+
 ### E.14+ 后端后续路线（候选，未选定优先动手项）
 
 | | |
 |--|--|
-| **状态** | 规划中（E.16 / E.17 已完成并移至上方正式条目） |
-| **背景** | E.1–E.17 已交付；其余候选见下表 |
-| **缺口复核（代码层面已确认，非猜测）** | `traceId` 仅在注释里提醒"别和 plannerTrace 混"，无实际实现（E.18 待做）；CI 已由 E.17 补齐 |
+| **状态** | 规划中（E.16 / E.17 / E.18 已完成并移至上方正式条目） |
+| **背景** | E.1–E.18 已交付（P0–P2 收官）；剩余候选见下表 |
+| **缺口复核（代码层面已确认，非猜测）** | 请求级 `traceId` 已由 E.18 实现（仅日志层，OTel/span 树仍未做）；CI 已由 E.17 补齐 |
 
 #### P0：安全底线
 
@@ -1759,7 +1835,7 @@ AGENT_ORCHESTRATION=single HUNYUAN_MODEL=deepseek-v4-flash-202605 pnpm run evals
 | 编号 | 目标 | 为什么现在做 | 预估改动范围 |
 |----|------|-------------|--------------|
 | ~~E.17~~ | ~~CI 接入 eval 回归~~ | 已完成，见上方正式条目（`.github/workflows/ci.yml` + `docs/ci-setup.md`） | — |
-| **E.18** | 请求级 `traceId`（真正实现） | 命名位置已在【H 节】预留；实现后能把一次 HTTP 请求 → 多次 LLM 调用 → 多个工具执行串起来，为未来接 OTel 打基础 | `server.ts` 生成 `traceId` 注入 `logger.child`；**不进** `plannerTrace` / `metrics`（按命名约定避免混淆） |
+| ~~E.18~~ | ~~请求级 `traceId`~~ | 已完成，见上方正式条目（`http/trace-id.ts` + server/task-runner 日志串联） | — |
 
 #### P3：可选加强（价值递减，按兴趣挑）
 
@@ -1772,7 +1848,7 @@ AGENT_ORCHESTRATION=single HUNYUAN_MODEL=deepseek-v4-flash-202605 pnpm run evals
 
 **排序逻辑：** P0 是"不做就有实际风险"且改动小、验收清晰；P1 是 Agent 工程"从能跑到耐用"的关键概念，复用现成 `plannerTrace`/eval 框架；P2 是收尾性质，不影响功能但项目体量到了该补；P3 都是"有更好、无也不影响主线"的增强项。
 
-**下一步：** 按 P2 剩余项继续，首选 **E.18 请求级 `traceId`**（列入 P2 最后一项，实现后 P2 收尾完成）。选定后把该条目状态改为 `进行中`，动手前先在此处细化「改动范围」，交付后按【E 节】固定四件套（已交付/测试方法/学习要点/代码怎么读）补齐，并把编号从本节移至上方正式条目。
+**下一步：** P2 已收官（E.17 + E.18），无强制项。P3 可选增强按兴趣挑：E.19 跨 Session 长期记忆 / E.20 RAG rerank / E.21 Docker 化部署。选定后把该条目状态改为 `进行中`，动手前先在此处细化「改动范围」，交付后按【E 节】固定四件套（已交付/测试方法/学习要点/代码怎么读）补齐，并把编号从本节移至上方正式条目。
 
 ---
 
@@ -1799,6 +1875,7 @@ P13  E.14 Prompt Injection 防护 + eval   ← 已完成
 P14  E.15 Reflection 自我校验循环        ← 已完成
 P15  E.16 LLM/工具重试 + 幂等门控         ← 已完成
 P16  E.17 CI 接入 eval 回归              ← 已完成
+P17  E.18 请求级 traceId（日志串联）      ← 已完成（P2 收官）
 ```
 
 前端 Step 2/4 **不阻塞** E.1–E.2、E.4；**E.3 / E.3.5 必须带前端**（E.3.5 为 Step 5 主验收）。
@@ -1853,6 +1930,8 @@ P16  E.17 CI 接入 eval 回归              ← 已完成
 
 若以后接入 OpenTelemetry / Jaeger / 结构化请求日志，使用 **`traceId`**、**`spanId`** 等业界通用名，**不要**占用 `plannerTrace` 或单独叫 `trace` 指 Agent 决策。
 
+E.18 已落地**请求级** `traceId`（仅日志层：请求入口生成 → HTTP/任务层日志共用 → 响应头 `x-trace-id` 回写，不落库）；跨服务 span 树仍未做。
+
 | 场景 | 用什么 | 不要用什么 |
 |------|--------|------------|
 | Agent Planner 每步决策 | `plannerTrace` / `planner_steps` | `trace`、`decisionTrace`（未统一前勿新增同义名） |
@@ -1898,6 +1977,8 @@ P16  E.17 CI 接入 eval 回归              ← 已完成
 | `docs/postgres-setup.md` | 本地数据库 |
 | `docs/evals-and-replay.md` | 评测与回放 |
 | **`docs/ci-setup.md`** | **E.17：CI 结构、TokenHub Key 获取与验证、GitHub secret 配置、失败排查** |
+| **`docs/e16-manual-tests.md`** | **E.16 重试链路独立手测手册**（14 条自包含用例 + 判错速查 + 覆盖不到的边界） |
+| **`docs/e18-manual-tests.md`** | **E.18 traceId 独立手测手册**（5 条自包含用例 + ✅/❌ + 无效判定 + 验收记录） |
 | `docs/session-context.md` | 会话记忆策略（设计参考） |
 
 ---

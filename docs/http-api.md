@@ -35,6 +35,15 @@
 
 前端联调：`apps/web/.env.local` 配 `NEXT_PUBLIC_AGENT_API_TOKEN`（与后端 `API_AUTH_TOKEN` 一致），`apps/web/src/lib/api/api-utils.ts` 的 `getAuthHeaders()` 会自动带上。
 
+## 请求追踪头 `x-trace-id`（E.18）
+
+每个请求后端会确定一个 **traceId（追踪 ID：标识一次 HTTP 请求的日志关联键，不落库、不进响应体）**：
+
+- 客户端可带请求头 `x-trace-id: <自定义值>`（网关/上游生成的场景）；后端校验非空且 ≤128 字符后复用，否则生成新 UUID
+- 所有响应（含 `OPTIONS` / `/health`）回写响应头 `x-trace-id: <值>`
+- 后端本次请求的所有日志（HTTP 层 + Agent 任务层的 Task started / Planner step / Tool execution / metrics 等）都带同一 `traceId` 字段，`grep <traceId>` 可还原全链路
+- 注意区分：`traceId` 只在**日志**里；`GET /tasks/:id` 响应中的 `plannerTrace` 是落库的 Planner 决策链，两者不同（见 `docs/current-status.md`【H 节】命名约定）
+
 ## Health
 
 ```http
