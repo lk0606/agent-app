@@ -107,6 +107,22 @@ export interface AppConfig {
   /** E.13：限流窗口（ms）与窗口内最大请求数，按客户端 IP 计数；健康检查 /health 不计入 */
   rateLimitWindowMs: number;
   rateLimitMaxRequests: number;
+  /**
+   * E.19：跨会话长期记忆开关。true 时注册 remember_fact 工具，并把已记住的事实注入 prompt。
+   * false 用于对照「没有长期记忆时，新会话记不住上一个会话说过的事」。
+   */
+  longTermMemory: boolean;
+  /**
+   * E.19：记忆作用域。本学习项目无多用户体系，默认 "default"（全库共享一套记忆）；
+   * 未来按用户隔离时，把 scope 换成 userId 即可，表结构不用改。
+   */
+  longTermMemoryScope: string;
+  /** E.19：每次注入 prompt 的最大条数（新的优先），防记忆无限增长撑爆上下文 */
+  longTermMemoryMaxItems: number;
+  /** E.19：注入片段的字符预算（按条累加，超出的旧记忆丢弃） */
+  longTermMemoryCharBudget: number;
+  /** E.19：单条 remember_fact 内容上限（字符），超长拒绝，避免把整段对话塞进记忆表 */
+  rememberFactMaxChars: number;
 }
 
 export function loadConfig(): AppConfig {
@@ -187,6 +203,15 @@ export function loadConfig(): AppConfig {
     apiAuthToken: process.env.API_AUTH_TOKEN?.trim() ? process.env.API_AUTH_TOKEN.trim() : null,
     rateLimitWindowMs: readNumber("RATE_LIMIT_WINDOW_MS", 60_000),
     rateLimitMaxRequests: readNumber("RATE_LIMIT_MAX_REQUESTS", 60),
+    // E.19：默认开启；false 时既不注册 remember_fact，也不注入记忆（A/B 对照）
+    longTermMemory: readBoolean("LONG_TERM_MEMORY", true),
+    // 未配置 → "default"；trim 后为空也回退，避免空 scope 让记忆查不到
+    longTermMemoryScope: process.env.LONG_TERM_MEMORY_SCOPE?.trim() || "default",
+    // 20 条 × 约 60 字符 ≈ 1200 字符预算，默认值互相匹配；改一个记得看另一个
+    longTermMemoryMaxItems: readNumber("LONG_TERM_MEMORY_MAX_ITEMS", 20),
+    longTermMemoryCharBudget: readNumber("LONG_TERM_MEMORY_CHAR_BUDGET", 1200),
+    // 单条事实上限；超过说明模型把长段落当事实，应拒绝而非截断（截断会造出半个事实）
+    rememberFactMaxChars: readNumber("REMEMBER_FACT_MAX_CHARS", 300),
   };
 }
 

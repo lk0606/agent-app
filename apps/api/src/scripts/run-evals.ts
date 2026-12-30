@@ -59,6 +59,14 @@ interface EvalCase {
   input?: string;
   /** 多轮会话：同一 session 下按顺序执行，在最后一轮结果上断言；与 input 二选一 */
   steps?: string[];
+  /**
+   * E.19：steps 每轮新建一个 session（默认 false = 共用同一 session）。
+   * 用途：验证跨会话长期记忆——第 1 轮写入事实，第 2 轮在新会话里追问，仍应记得。
+   * 例：`steps: ["记住我叫李明", "我叫什么"] + newSessionPerStep: true`
+   */
+  newSessionPerStep?: boolean;
+  /** E.19：依赖 LONG_TERM_MEMORY=true；关闭该能力时跳过，避免把 skip 算成 fail */
+  requiresLongTermMemory?: boolean;
   expectedTools?: string[];
   forbiddenTools?: string[];
   /** 要求**全部**命中（每一项都要出现在最终回答里） */
@@ -275,7 +283,7 @@ async function main(): Promise<void> {
   const reportDir = path.join(apiRoot, "evals/reports");
 
   let cases = (await loadCases(casesPath)).filter((testCase) =>
-    shouldRunEvalCase(testCase, config.searchDocsMode, config.agentOrchestration),
+    shouldRunEvalCase(testCase, config.searchDocsMode, config.agentOrchestration, config.longTermMemory),
   );
 
   // --id：只跑指定 case；找不到则直接失败（区分「模式 skip」与「id 写错」）
@@ -287,7 +295,7 @@ async function main(): Promise<void> {
       const known = allIds.includes(caseId);
       throw new Error(
         known
-          ? `Eval case "${caseId}" is skipped for current config (SEARCH_DOCS_MODE=${config.searchDocsMode}, AGENT_ORCHESTRATION=${config.agentOrchestration}).`
+          ? `Eval case "${caseId}" is skipped for current config (SEARCH_DOCS_MODE=${config.searchDocsMode}, AGENT_ORCHESTRATION=${config.agentOrchestration}, LONG_TERM_MEMORY=${config.longTermMemory}).`
           : `Eval case "${caseId}" not found in ${casesPath}. Known ids: ${allIds.join(", ")}`,
       );
     }
@@ -451,6 +459,11 @@ async function loadCases(filePath: string): Promise<EvalCase[]> {
     if (hasInput === hasSteps) {
       throw new Error(`Eval case "${testCase.id}" must have exactly one of "input" or "steps".`);
     }
+
+    // E.19：newSessionPerStep 只对 steps 有意义；单轮 input 写上它是笔误，直接报错而不是静默忽略
+    if (testCase.newSessionPerStep && !hasSteps) {
+      throw new Error(`Eval case "${testCase.id}" uses "newSessionPerStep" without "steps".`);
+    }
   }
 
   return cases;
@@ -470,14 +483,21 @@ async function runEvalCase(
   memory: ReturnType<typeof createAgentRuntime>["memory"],
 ): Promise<RunEvalCaseResult> {
   if (testCase.steps) {
-    // 多轮：共用同一 sessionId，每轮独立 taskId；断言只看最后一轮的 summary / toolCalls。
-    const sessionId = randomUUID();
+    // 多轮：默认共用同一 sessionId；newSessionPerStep=true 时每轮新建（E.19 跨会话记忆）
+    // 无论哪种模式，每轮 taskId 独立；断言只看最后一轮的 summary / toolCalls。
+    let sessionId = randomUUID();
     await memory.createSession({ id: sessionId });
 
     let lastResult: AgentResponse | null = null;
     let assertTaskId = taskId;
 
     for (const [index, stepInput] of testCase.steps.entries()) {
+      // 第 1 轮沿用上面创建的 session；之后每轮换新 session，模拟「用户新开一次对话」
+      if (testCase.newSessionPerStep && index > 0) {
+        sessionId = randomUUID();
+        await memory.createSession({ id: sessionId });
+      }
+
       assertTaskId = `${taskId}-step-${index + 1}`;
       lastResult = await runner.run(
         {
@@ -707,7 +727,12 @@ function shouldRunEvalCase(
   testCase: EvalCase,
   searchDocsMode: ReturnType<typeof loadConfig>["searchDocsMode"],
   agentOrchestration: ReturnType<typeof loadConfig>["agentOrchestration"],
+  longTermMemory: boolean,
 ): boolean {
+  // E.19：关闭长期记忆时不注册 remember_fact，相关 case 必然失败 → 直接跳过
+  if (testCase.requiresLongTermMemory && !longTermMemory) {
+    return false;
+  }
   if (testCase.requiresSearchDocsMode && testCase.requiresSearchDocsMode.length > 0) {
     if (!testCase.requiresSearchDocsMode.includes(searchDocsMode)) {
       return false;

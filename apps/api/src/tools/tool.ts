@@ -3,6 +3,12 @@ export interface ToolInput {
   input: string;
   /** E.8：取消/超时时由 Planner 注入，可中断的工具（如 wait）应检查此信号 */
   signal?: AbortSignal;
+  /**
+   * E.19：本次工具调用所属的 task / session，由 Planner 注入。
+   * 目前只有 remember_fact 使用（记录记忆来源）；其它工具可忽略。
+   */
+  taskId?: string;
+  sessionId?: string | null;
 }
 
 export interface Tool {

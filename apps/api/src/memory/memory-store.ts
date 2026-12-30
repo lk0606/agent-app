@@ -5,6 +5,7 @@
  */
 import type { TaskMetricsRecord } from "../runtime/task-metrics.js";
 import type {
+  LongTermMemoryRecord,
   PlannerStepOutcome,
   PlannerStepRecord,
   SessionRecord,
@@ -84,6 +85,19 @@ export interface RecordPlannerStepInput {
   finishedAt: string;
 }
 
+/**
+ * E.19：写入一条跨会话长期记忆。
+ * 幂等口径：同 scope + content 已存在时只刷新 updated_at，不新增行（对应唯一索引）。
+ */
+export interface SaveLongTermMemoryInput {
+  id: string;
+  scope: string;
+  content: string;
+  sourceSessionId?: string | null;
+  sourceTaskId?: string | null;
+  createdAt: string;
+}
+
 export interface MemoryStore {
   createSession(input: CreateSessionInput): Promise<void>;
   updateSession(sessionId: string, input: UpdateSessionInput): Promise<void>;
@@ -104,4 +118,11 @@ export interface MemoryStore {
   /** E.9：任务结束后写入聚合观测；旧任务可能没有 metrics 行 */
   saveTaskMetrics(input: TaskMetricsRecord): Promise<void>;
   getTaskMetrics(taskId: string): Promise<TaskMetricsRecord | null>;
+  /**
+   * E.19：写/更新一条长期记忆（按 scope + content 去重）。
+   * 返回 { duplicate: true } 表示已存在同内容，便于 Tool 如实回给模型「已记住过」。
+   */
+  saveLongTermMemory(input: SaveLongTermMemoryInput): Promise<{ duplicate: boolean }>;
+  /** E.19：按 scope 取最近 N 条，新的在前（注入 prompt 用） */
+  listLongTermMemories(input: { scope: string; limit: number }): Promise<LongTermMemoryRecord[]>;
 }

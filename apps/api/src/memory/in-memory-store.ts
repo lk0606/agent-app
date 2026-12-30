@@ -1,10 +1,17 @@
 /** 内存版 MemoryStore：无 Postgres 时的测试替身，接口与 PostgresMemoryStore 一致 */
 import type { TaskMetricsRecord } from "../runtime/task-metrics.js";
-import type { PlannerStepRecord, SessionRecord, TaskRecord, ToolCallRecord } from "./persistence-model.js";
+import type {
+  LongTermMemoryRecord,
+  PlannerStepRecord,
+  SessionRecord,
+  TaskRecord,
+  ToolCallRecord,
+} from "./persistence-model.js";
 import type {
   MemoryMessage,
   MemoryStore,
   RecordPlannerStepInput,
+  SaveLongTermMemoryInput,
   SessionMemoryMessage,
 } from "./memory-store.js";
 
@@ -15,6 +22,8 @@ export class InMemoryStore implements MemoryStore {
   private readonly toolCalls = new Map<string, ToolCallRecord[]>();
   private readonly plannerSteps = new Map<string, PlannerStepRecord[]>();
   private readonly taskMetrics = new Map<string, TaskMetricsRecord>();
+  /** key = `${scope}\u0000${content}`，等价 DB 的唯一索引 */
+  private readonly longTermMemories = new Map<string, LongTermMemoryRecord>();
 
   async createSession(input: {
     id: string;
@@ -238,6 +247,36 @@ export class InMemoryStore implements MemoryStore {
       ...input,
       llmCalls: input.llmCalls.map((call) => ({ ...call })),
     });
+  }
+
+  /** E.19：与 Postgres 版同语义——同 scope + content 只留一行 */
+  async saveLongTermMemory(input: SaveLongTermMemoryInput): Promise<{ duplicate: boolean }> {
+    const key = `${input.scope}\u0000${input.content}`;
+    const existing = this.longTermMemories.get(key);
+
+    if (existing) {
+      this.longTermMemories.set(key, { ...existing, updatedAt: new Date().toISOString() });
+      return { duplicate: true };
+    }
+
+    this.longTermMemories.set(key, {
+      id: input.id,
+      scope: input.scope,
+      content: input.content,
+      sourceSessionId: input.sourceSessionId ?? null,
+      sourceTaskId: input.sourceTaskId ?? null,
+      createdAt: input.createdAt,
+      updatedAt: input.createdAt,
+    });
+
+    return { duplicate: false };
+  }
+
+  async listLongTermMemories(input: { scope: string; limit: number }): Promise<LongTermMemoryRecord[]> {
+    return [...this.longTermMemories.values()]
+      .filter((item) => item.scope === input.scope)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+      .slice(0, input.limit);
   }
 
   async getTaskMetrics(taskId: string): Promise<TaskMetricsRecord | null> {

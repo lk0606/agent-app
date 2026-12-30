@@ -21,6 +21,7 @@ import { EchoTool } from "../tools/echo-tool.js";
 import { HttpFetchTool } from "../tools/http-fetch-tool.js";
 import { ListDirTool } from "../tools/list-dir-tool.js";
 import { ReadFileTool } from "../tools/read-file-tool.js";
+import { RememberFactTool } from "../tools/remember-fact-tool.js";
 import { SearchDocsTool } from "../tools/search-docs-tool.js";
 import { TimeTool } from "../tools/time-tool.js";
 import { WaitTool } from "../tools/wait-tool.js";
@@ -102,6 +103,18 @@ export function createAgentRuntime(config: AppConfig) {
       allowedExtensions: config.readFileAllowedExtensions,
       deniedBasenames: config.readFileDeniedBasenames,
     }),
+    // E.19：跨会话长期记忆写入。LONG_TERM_MEMORY=false 时不注册——
+    // 模型看不到工具就调不了，与「注册了但拒绝执行」相比行为更干净（A/B 对照）。
+    // 注意：只在 general 专家可见（files/docs 的工具子集不含它）。
+    ...(config.longTermMemory
+      ? [
+          new RememberFactTool({
+            memory,
+            scope: config.longTermMemoryScope,
+            maxChars: config.rememberFactMaxChars,
+          }),
+        ]
+      : []),
   ];
   const planner = new PlannerAgent({
     maxSteps: config.agentMaxSteps,
@@ -114,6 +127,11 @@ export function createAgentRuntime(config: AppConfig) {
     toolMaxRetries: config.toolMaxRetries,
     toolRetryBaseDelayMs: config.toolRetryBaseDelayMs,
     toolRetryMaxDelayMs: config.toolRetryMaxDelayMs,
+    // E.19：注入长期记忆的读取侧配置；写入侧见上方 RememberFactTool
+    longTermMemoryEnabled: config.longTermMemory,
+    longTermMemoryScope: config.longTermMemoryScope,
+    longTermMemoryMaxItems: config.longTermMemoryMaxItems,
+    longTermMemoryCharBudget: config.longTermMemoryCharBudget,
   });
 
   // E.12：supervisor = 路由 + 专家工具子集；single = 全量工具直跑 Planner（对比/救急）

@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 
 import type {
+  LongTermMemoryRecord,
   PlannerStepRecord,
   SessionRecord,
   SessionStatus,
@@ -14,6 +15,7 @@ import type {
   MemoryStore,
   RecordPlannerStepInput,
   RecordToolCallInput,
+  SaveLongTermMemoryInput,
   SessionMemoryMessage,
   UpdateSessionInput,
   UpdateTaskInput,
@@ -93,6 +95,16 @@ type TaskMetricsRow = {
 };
 
 /** Postgres 版 MemoryStore：HTTP / TaskRunner / PlannerAgent 落库的唯一实现 */
+type LongTermMemoryRow = {
+  id: string;
+  scope: string;
+  content: string;
+  source_session_id: string | null;
+  source_task_id: string | null;
+  created_at: DbTimestamp;
+  updated_at: DbTimestamp;
+};
+
 export class PostgresMemoryStore implements MemoryStore {
   constructor(private readonly pool: Pool) {}
 
@@ -559,6 +571,58 @@ export class PostgresMemoryStore implements MemoryStore {
           : Number(row.estimated_cost_usd),
       llmCalls: normalizeLlmCallsJson(row.llm_calls),
     };
+  }
+
+  /**
+   * E.19：写长期记忆，按 (scope, content) 唯一索引去重。
+   *
+   * `xmax = 0` 是 PostgreSQL 的经典探针：ON CONFLICT DO UPDATE 命中已存在行时，
+   * 该行在本事务里被更新过，xmax 非 0；真正新插入的行 xmax 为 0。
+   * 用它区分 inserted / duplicate 比再查一次更省一次 round-trip。
+   */
+  async saveLongTermMemory(input: SaveLongTermMemoryInput): Promise<{ duplicate: boolean }> {
+    const result = await this.pool.query<{ inserted: boolean }>(
+      `
+        insert into long_term_memories (id, scope, content, source_session_id, source_task_id, created_at)
+        values ($1, $2, $3, $4, $5, $6)
+        on conflict (scope, content) do update set updated_at = now()
+        returning (xmax = 0) as inserted
+      `,
+      [
+        input.id,
+        input.scope,
+        input.content,
+        input.sourceSessionId ?? null,
+        input.sourceTaskId ?? null,
+        input.createdAt,
+      ],
+    );
+
+    return { duplicate: result.rows[0]?.inserted === false };
+  }
+
+  /** E.19：新的在前；注入 prompt 时由 Planner 再按字符预算截断 */
+  async listLongTermMemories(input: { scope: string; limit: number }): Promise<LongTermMemoryRecord[]> {
+    const result = await this.pool.query<LongTermMemoryRow>(
+      `
+        select id, scope, content, source_session_id, source_task_id, created_at, updated_at
+        from long_term_memories
+        where scope = $1
+        order by created_at desc, id desc
+        limit $2
+      `,
+      [input.scope, input.limit],
+    );
+
+    return result.rows.map((row) => ({
+      id: row.id,
+      scope: row.scope,
+      content: row.content,
+      sourceSessionId: row.source_session_id,
+      sourceTaskId: row.source_task_id,
+      createdAt: row.created_at.toISOString(),
+      updatedAt: row.updated_at.toISOString(),
+    }));
   }
 
   private toSessionRecord(row: SessionRow): SessionRecord {

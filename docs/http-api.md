@@ -123,6 +123,40 @@ body 不是合法 JSON：
 
 手测与原理见 [`docs/backend-learning/request-validation-errors.md`](backend-learning/request-validation-errors.md)。
 
+## 跨会话长期记忆（E.19）
+
+```http
+GET /memories?scope=default&limit=20
+```
+
+只读接口，用于排查「记住了什么、哪次任务写进来的」；**写入只能经 Agent 的 `remember_fact` 工具**（没有 HTTP 写入口，避免绕过归一化/长度校验）。
+
+| 查询参数 | 说明 |
+|---|---|
+| `scope` | 可选；默认用服务端 `LONG_TERM_MEMORY_SCOPE`（学习项目为 `default`） |
+| `limit` | 可选；1–100，默认 20 |
+
+响应：
+
+```json
+{
+  "memories": [
+    {
+      "id": "3700aa24-c699-4fb3-ba25-8bf9e80c61e0",
+      "scope": "default",
+      "content": "我的工号是 E19-001",
+      "sourceSessionId": "04762ae1-ff84-4eeb-bbb3-66afa6ca67d5",
+      "sourceTaskId": "a3df2ed2-720b-4251-af0c-6edca2750813",
+      "createdAt": "2026-11-27T09:31:13.534Z",
+      "updatedAt": "2026-11-27T09:31:13.535Z"
+    }
+  ]
+}
+```
+
+注意：`content` 会进入后续每次会话的 prompt（隔离包装后作为 DATA）；写重复内容只刷新 `updatedAt`，不新增行。
+手测见 [`docs/e19-manual-tests.md`](e19-manual-tests.md)。
+
 ## List Sessions
 
 ```http

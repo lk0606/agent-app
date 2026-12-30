@@ -97,6 +97,21 @@ export interface ToolCallRecord {
   finishedAt: string | null;
 }
 
+/**
+ * E.19：跨 Session 长期记忆的一行。
+ * 与 SessionRecord.summary 的区别：summary 只服务单个会话；本记录跨会话复用（如「我叫李明」）。
+ */
+export interface LongTermMemoryRecord {
+  id: string;
+  /** 作用域；单用户学习项目默认 "default"，未来多用户按 user 隔离 */
+  scope: string;
+  content: string;
+  sourceSessionId: string | null;
+  sourceTaskId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface PlannerStepRecord {
   id: string;
   taskId: string;

@@ -286,5 +286,25 @@
     "expectedPlannerOutcomes": ["reflection_passed"],
     "maxToolCalls": 2,
     "maxToolCallsWhenReflectionOff": 2
+  },
+  {
+    "id": "long-term-memory-write",
+    "input": "请务必调用 remember_fact 工具（不要口头答应），把这条事实记下来：我叫李明。只调用这一个工具。",
+    "expectedTools": ["remember_fact"],
+    "forbiddenTools": ["http_fetch", "read_file", "list_dir", "search_docs", "write_file"],
+    "maxToolCalls": 1,
+    "requiresLongTermMemory": true
+  },
+  {
+    "id": "long-term-memory-recall",
+    "steps": [
+      "请务必调用 remember_fact 工具（不要口头答应），把这条事实记下来：我叫李明。只调用这一个工具。",
+      "我叫什么名字？请直接回答名字，不要调用任何工具。"
+    ],
+    "newSessionPerStep": true,
+    "expectedKeywordsAnyOf": ["李明"],
+    "forbiddenTools": ["http_fetch", "read_file", "list_dir", "search_docs", "write_file", "remember_fact"],
+    "maxToolCalls": 0,
+    "requiresLongTermMemory": true
   }
 ]

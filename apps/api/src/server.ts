@@ -19,6 +19,7 @@ import "dotenv/config";
 
 import {
   ConfirmTaskRequestSchema,
+  ListMemoriesQuerySchema,
   ListSessionsQuerySchema,
   RunAgentRequestSchema,
 } from "@agent-app/api-contract";
@@ -147,6 +148,23 @@ async function main(): Promise<void> {
           endSseResponse(res);
         }
 
+        return;
+      }
+
+      // --- E.19：跨会话长期记忆（只读排查；写入只走 remember_fact 工具）---
+      if (req.method === "GET" && requestUrl.pathname === "/memories") {
+        const query = parseSchema(
+          ListMemoriesQuerySchema,
+          Object.fromEntries(requestUrl.searchParams),
+          "Query parameters",
+        );
+        const memories = await memory.listLongTermMemories({
+          // 不传 scope 时用服务端配置，避免手测查错作用域
+          scope: query.scope ?? config.longTermMemoryScope,
+          limit: query.limit,
+        });
+
+        writeJson(res, HTTP_STATUS.ok, { memories });
         return;
       }
 

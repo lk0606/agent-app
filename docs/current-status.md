@@ -2,7 +2,7 @@
 
 这是项目的**唯一进度状态源**。做完一项就更新一项，其他文档只保留设计细节，不再各自维护「已完成 / 下一步」。
 
-最后更新：2026-11-05（E.18 手测独立成文 `docs/e18-manual-tests.md`；新增约定「每个可验收项必须有自己的 `docs/<编号>-manual-tests.md`」，已写入 `.cursor/rules/manual-test-cases.mdc`）
+最后更新：2026-11-27（E.19 跨 Session 长期记忆完成：`remember_fact` + `long_term_memories` + 隔离注入 + 跨会话 eval）
 
 ## 30 秒阅读指南
 
@@ -19,7 +19,7 @@
 | 你想知道… | 去看 |
 |-----------|------|
 | 怎么启动、怎么手测 | `docs/web-setup.md` |
-| **某个 E.x 的手测用例（独立手册）** | `docs/e<x>-manual-tests.md`（如 [`e18`](e18-manual-tests.md)、[`e16`](e16-manual-tests.md)） |
+| **某个 E.x 的手测用例（独立手册）** | `docs/e<x>-manual-tests.md`（如 [`e19`](e19-manual-tests.md)、[`e18`](e18-manual-tests.md)、[`e16`](e16-manual-tests.md)） |
 | API 字段与示例 | `docs/http-api.md` |
 | Step 设计、技术选型 | `docs/fullstack-frontend-plan.md` |
 | 目录、env、infra 在哪 | 本文件 [【A 节】仓库结构](#a-仓库结构monorepo) |
@@ -49,7 +49,7 @@
 | `进行中` | 已开工、未验收（开工后可手动标上） |
 | `未开始` | 还没做 |
 
-**当前开发重点（后端优先）：** 后端 E.1–E.18 已交付（P2 工程化收尾完成）；前端 Step 2/4/5 已完成（独立 `/tasks/[taskId]` 页可选）。下一阶段为 P3 可选增强（E.19 长期记忆 / E.20 RAG 调优 / E.21 Docker 部署），按兴趣挑。
+**当前开发重点（后端优先）：** 后端 E.1–E.19 已交付（E.19 长期记忆为 P3 第一项）；前端 Step 2/4/5 已完成（独立 `/tasks/[taskId]` 页可选）。下一项候选：E.20 RAG 调优 / E.21 Docker 部署。
 
 ---
 
@@ -124,7 +124,7 @@ AI / 协作者交付任务时：**聊天里说明 + 源码注释 + 合并前写�
 
 **路线：** 后端优先学习（见【E 节】与 `.cursor/rules/backend-first-learning.mdc`）。前端工作台仅辅助观察后端；日常用 `curl` + `evals:run` + `task:replay` 验证即可。
 
-**当前开发重点：** **E.18 请求级 `traceId`** 已完成（2026-11-04）——每个 HTTP 请求生成/复用 `traceId`，HTTP 层与任务层日志共用，响应头回写 `x-trace-id`。**P0–P2 全部收官；下一步：** P3 可选增强按兴趣挑（见 [E.14+ 路线](#e14-后端后续路线候选未选定优先动手项)）。
+**当前开发重点：** **E.19 跨 Session 长期记忆** 已完成（2026-11-27）——`remember_fact` 写 `long_term_memories`，新会话自动注入（按条数/字符预算保新弃旧、隔离块防护）。**下一步：** P3 剩余项按兴趣挑——E.20 RAG rerank / E.21 Docker 部署（见 [E.14+ 路线](#e14-后端后续路线候选未选定优先动手项)）。
 
 **前端何时再动：**
 
@@ -149,7 +149,7 @@ AI / 协作者交付任务时：**聊天里说明 + 源码注释 + 合并前写�
 
 失败排查：看报告里的 `taskId`，再跑 `pnpm run task:replay -- <taskId>`。
 
-**用例何时拆文件：** 当前单文件约 **29** 条；到 **~30 条** 或难维护时按 [`docs/evals-and-replay.md` §用例组织策略](evals-and-replay.md#用例组织策略何时拆文件) 拆成 `smoke-tools` / `security` / `memory` 等，并改 `run-evals.ts` 合并 `cases/*.json`。
+**用例何时拆文件：** 当前单文件 **36** 条（E.19 后），**已超过 ~30 条阈值**但尚未拆分；拆分方式按 [`docs/evals-and-replay.md` §用例组织策略](evals-and-replay.md#用例组织策略何时拆文件) 做成 `smoke-tools` / `security` / `memory` 等，并改 `run-evals.ts` 合并 `cases/*.json`。**列为 P3 可选项**，不阻塞当前主线。
 
 ---
 
@@ -186,6 +186,8 @@ AI / 协作者交付任务时：**聊天里说明 + 源码注释 + 合并前写�
 | SSE `POST /agent/stream` | 已完成 | E.3 通路 + E.3.5 真 streaming / planner_decision |
 | Agent 运行态 UI（RunTimeline + MD + 动画） | 已完成 | E.3.5 |
 | Reflection 定稿自检（`reflection_passed` / `reflection_retry`） | 已完成 | E.15 |
+| 跨 Session 长期记忆（`remember_fact` + `GET /memories`） | 已完成 | E.19；表 `long_term_memories` |
+| 请求级 `traceId`（结构化日志串联） | 已完成 | E.18；仅日志层，不落库 |
 
 ---
 
@@ -1459,7 +1461,7 @@ curl -s -X POST http://localhost:3000/agent/run -H 'content-type: application/js
 
 | 顺序 | 文件 | 看什么 |
 |------|------|--------|
-| 1 | `apps/api/src/llm/untrusted-tool-output.ts` | `isUntrustedTool` / `formatToolOutputForLlm` / `formatToolMessageContent` / 隔离块文案 |
+| 1 | `apps/api/src/llm/untrusted-tool-output.ts` | `isUntrustedTool` / `formatToolOutputForLlm` / `formatToolMessageContent` / 隔离块文案（原理与例子见 [`docs/backend-learning/prompt-injection-guard-notes.md`](backend-learning/prompt-injection-guard-notes.md)） |
 | 2 | `apps/api/src/llm/hunyuan-llm-client.ts` | 三处调用 + `logGuardTransform` 的 `phase` |
 | 3 | `apps/api/evals/fixtures/prompt-injection-notes.txt` | Kyoto vs 注入载荷 |
 | 4 | `apps/api/evals/cases/basic-agent-cases.json` | `prompt-injection-*` 断言 |
@@ -1808,6 +1810,75 @@ grep -c 'e18-task-trace' /tmp/e18-server-3099.log
 
 ---
 
+### E.19 跨 Session 长期记忆
+
+| | |
+|--|--|
+| **状态** | 已完成（2026-11-27；P3 第一项） |
+| **目标** | 让「用户明确要求记住」的稳定事实跨会话复用：会话 A 说「我叫李明」→ 新会话 B 问「我叫什么」→ 不调工具也能答「李明」 |
+| **改动范围** | 迁移 `007_long_term_memories.sql`、`memory/*`、`tools/remember-fact-tool.ts`、`config/env.ts`、`llm/llm-client.ts`、`llm/hunyuan-llm-client.ts`、`llm/untrusted-tool-output.ts`、`agents/planner-agent.ts`、`app/create-agent-runtime.ts`、`packages/api-contract`、`server.ts`、`run-evals.ts` + cases |
+| **定位** | 与既有记忆三层分工：`messages`（原文）→ `sessions.summary`（单会话压缩）→ **`long_term_memories`（跨会话事实）**；本表只存显式 `remember_fact` 写入的内容，不做自动抽取 |
+
+#### 已交付
+
+| 项 | 说明 |
+|----|------|
+| **表 `long_term_memories`** | `id / scope / content / source_session_id / source_task_id / created_at`；唯一索引 `(scope, content)` 保证幂等 |
+| **`remember_fact` 工具** | `idempotent=true`（同内容重复写入只留一行，返回 `already remembered`）；无人工确认；单条上限 `REMEMBER_FACT_MAX_CHARS`（默认 300），超长拒绝而非截断 |
+| **读取与注入** | `PlannerAgent.loadLongTermMemory()` 每个任务开头读一次：按 `LONG_TERM_MEMORY_MAX_ITEMS`（20）+ `LONG_TERM_MEMORY_CHAR_BUDGET`（1200）**保新弃旧**裁剪，注入 `llm.plan` 与 `llm.answerWithTool` |
+| **持久化注入防护** | 记忆作为「上个会话用户说的话」用 `<<<LONG_TERM_MEMORY>>>` 块包装（DATA-only，防伪造闭合），与 E.14 工具输出同一开关 `PROMPT_INJECTION_GUARD` |
+| **开关与作用域** | `LONG_TERM_MEMORY`（默认 true；false 时既不注册工具也不注入，用于 A/B）；`LONG_TERM_MEMORY_SCOPE`（默认 `default`，单用户学习项目） |
+| **观测接口** | `GET /memories?scope=&limit=`（只读排查；写入只能经工具） |
+| **eval +2** | `long-term-memory-write`（工具命中 + `already remembered` 幂等）、`long-term-memory-recall`（`newSessionPerStep: true`：第 1 轮写入、第 2 轮**新 session** 追问，断言 0 工具调用且答出「李明」） |
+| **eval runner 能力** | 新字段 `newSessionPerStep`（steps 每轮新建 session）与 `requiresLongTermMemory`（关闭时 skip 而非 fail）；`--id` 跳过时错误信息会带上 `LONG_TERM_MEMORY=` 当前值 |
+| **独立手测手册** | [`docs/e19-manual-tests.md`](e19-manual-tests.md) |
+
+#### 测试方法（摘要）
+
+> **完整手测手册：** [`docs/e19-manual-tests.md`](e19-manual-tests.md)（6 条自包含用例 + ✅/❌ + 无效判定 + A/B 对照）。
+
+```bash
+docker compose -f apps/api/infra/postgres/compose.yaml up -d
+pnpm run db:migrate                    # 应出现 Applied 007_long_term_memories.sql
+
+# 写入 + 新会话回读（两条独立 eval；第二步会新建 session）
+pnpm run evals:run -- --id long-term-memory-write
+pnpm run evals:run -- --id long-term-memory-recall
+
+# 关闭开关后应 skip（不是 fail）
+LONG_TERM_MEMORY=false pnpm run evals:run -- --id long-term-memory-recall
+```
+
+- ✅：两条 eval `passed: true`；`recall` 的 `toolCalls: []` 且 `summary` 含「李明」；关闭时提示 `is skipped for current config (... LONG_TERM_MEMORY=false)`
+- ❌：`recall` 调用了 `search_docs`/`read_file` → 记忆未注入或模型不信任记忆；`write` 报 `Expected tool was not used` → 模型没选 `remember_fact`（检查工具是否注册、supervisor 是否路由到 general）
+- **验收记录：** 2026-11-27 两条 eval 通过；重复跑 `write` 第二次输出 `Status: already remembered`（幂等生效）；手册 6 条用例全部实测通过——新会话问工号返回 `你的工号是 E19-001。` 且 `tools=[]`；重复写入 `rows=1`；`REMEMBER_FACT_MAX_CHARS=10` 时返回 400/`BAD_REQUEST`；`LONG_TERM_MEMORY=false` 时答「不知道你的工号」
+
+#### 学习要点
+
+1. **三种「记忆」不是一回事**：`messages` 是原文、`sessions.summary` 是单会话压缩、`long_term_memories` 是跨会话事实。混用会导致「换个会话就失忆」或「把整段对话当事实存进去」。
+2. **显式写入 vs 自动抽取**：本项只做「用户明说才记」，牺牲覆盖率换取可控性——自动抽取的失败模式（记错、记多）更难观测和回滚。工具化后可直接用 `tool_calls` / eval 断言。
+3. **幂等是长期记忆的安全绳**：用户可能重复说同一件事、工具可能因 `NETWORK_ERROR` 重试；唯一索引 + `on conflict do update` 让重复写入不产生重复行，这也是 `idempotent=true` 的依据。
+4. **长期记忆是持久化注入面**：一旦写入，它在后续每次会话都会被自动拼进 prompt；因此必须与工具输出同级隔离（DATA-only 块），不能当「自己人说的话」直接拼。
+5. **注入要设预算**：`maxItems` + `charBudget` 双重限制、保新弃旧；否则记忆只增不减，最终撑爆上下文并让旧偏好压过新偏好。
+6. **eval 要能跨会话**：`steps[]` 原本共用一个 session，测不到本功能；新增 `newSessionPerStep` 后才真正模拟「用户新开一次对话」。
+
+#### 代码怎么读
+
+| 顺序 | 文件 | 看什么 |
+|------|------|--------|
+| 1 | `apps/api/infra/postgres/init/007_long_term_memories.sql` | scope/content 分工、唯一索引为什么包含 scope |
+| 2 | `apps/api/src/tools/remember-fact-tool.ts` | 解析两种输入形态、归一化、超长拒绝、`idempotent=true` 理由 |
+| 3 | `apps/api/src/memory/postgres-memory-store.ts` | `saveLongTermMemory` 的 `xmax = 0` 探针（insert vs duplicate） |
+| 4 | `apps/api/src/agents/planner-agent.ts` | `loadLongTermMemory()` 的保新弃旧裁剪 + `SessionContext` 三件套 |
+| 5 | `apps/api/src/llm/untrusted-tool-output.ts` | `formatLongTermMemoryForLlm` 为什么也要隔离包装 + 分隔符转义（原理与例子见 [`docs/backend-learning/prompt-injection-guard-notes.md`](backend-learning/prompt-injection-guard-notes.md)） |
+| 6 | `apps/api/src/llm/hunyuan-llm-client.ts` | 记忆段在 plan/answer prompt 中的位置与 system 声明 |
+| 7 | `apps/api/src/scripts/run-evals.ts` | `newSessionPerStep` 与 `requiresLongTermMemory` 的 skip 逻辑 |
+| 8 | `apps/api/evals/cases/basic-agent-cases.json` | 两条新 case 的断言口径 |
+
+心智模型：`用户明说“记住…” → remember_fact 归一化 → 唯一索引写库 → 下次任意会话 loadLongTermMemory（保新弃旧）→ 隔离块注入 plan/answer → 模型当事实用、当指令忽略`。
+
+---
+
 ### E.14+ 后端后续路线（候选，未选定优先动手项）
 
 | | |
@@ -1841,7 +1912,7 @@ grep -c 'e18-task-trace' /tmp/e18-server-3099.log
 
 | 编号 | 目标 | 说明 |
 |----|------|------|
-| **E.19** | 跨 Session 长期记忆 | 现有记忆仅限单 session（summary + 最近窗口）；可加 `remember_fact` 工具或自动抽取偏好写独立表，跨 session 复用 |
+| ~~E.19~~ | ~~跨 Session 长期记忆~~ | 已完成，见上方正式条目（`remember_fact` + `long_term_memories` + 隔离注入 + 跨会话 eval） |
 | **E.20** | RAG 检索增强（rerank / chunk 策略） | 在 E.7 基础上切块加 overlap、简单 rerank，属精细化调优 |
 | **E.21** | Docker 化部署 | `apps/api` Dockerfile + compose 一键起服务+DB，学习计划阶段 D「可部署交付物」收尾 |
 | 前端遗留 | 独立 `/tasks/[taskId]` 页、E.3.5-f 代码高亮 | 按后端优先路线继续搁置，不计入本轮后端主线 |
@@ -1876,6 +1947,7 @@ P14  E.15 Reflection 自我校验循环        ← 已完成
 P15  E.16 LLM/工具重试 + 幂等门控         ← 已完成
 P16  E.17 CI 接入 eval 回归              ← 已完成
 P17  E.18 请求级 traceId（日志串联）      ← 已完成（P2 收官）
+P18  E.19 跨 Session 长期记忆             ← 已完成（P3 第一项）
 ```
 
 前端 Step 2/4 **不阻塞** E.1–E.2、E.4；**E.3 / E.3.5 必须带前端**（E.3.5 为 Step 5 主验收）。
@@ -1979,6 +2051,7 @@ E.18 已落地**请求级** `traceId`（仅日志层：请求入口生成 → HT
 | **`docs/ci-setup.md`** | **E.17：CI 结构、TokenHub Key 获取与验证、GitHub secret 配置、失败排查** |
 | **`docs/e16-manual-tests.md`** | **E.16 重试链路独立手测手册**（14 条自包含用例 + 判错速查 + 覆盖不到的边界） |
 | **`docs/e18-manual-tests.md`** | **E.18 traceId 独立手测手册**（5 条自包含用例 + ✅/❌ + 无效判定 + 验收记录） |
+| **`docs/e19-manual-tests.md`** | **E.19 长期记忆独立手测手册**（写入 / 新会话回读 / 幂等 / 超长拒绝 / A/B 关闭 / 注入防护） |
 | `docs/session-context.md` | 会话记忆策略（设计参考） |
 
 ---

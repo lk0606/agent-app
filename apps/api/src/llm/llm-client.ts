@@ -43,6 +43,11 @@ export interface PlannerDecision {
 
 export interface PlanRequest {
   sessionSummary?: string | null;
+  /**
+   * E.19：跨会话长期记忆（新的在前）。实现方须用隔离块包装后再拼进 prompt——
+   * 这些是「上一个会话里用户说的话」，属于持久化注入面，不能当指令。
+   */
+  longTermMemory?: string[];
   conversationHistory: Array<{
     role: "user" | "assistant" | "tool";
     content: string;
@@ -87,6 +92,8 @@ export interface PlanRequest {
 
 export interface AnswerRequest {
   sessionSummary?: string | null;
+  /** E.19：同 PlanRequest.longTermMemory；组织答案时也要能引用跨会话事实 */
+  longTermMemory?: string[];
   conversationHistory: Array<{
     role: "user" | "assistant" | "tool";
     content: string;

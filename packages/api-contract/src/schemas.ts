@@ -156,6 +156,31 @@ export const ListSessionsResponseSchema = z.object({
   sessions: z.array(SessionRecordSchema),
 });
 
+/**
+ * E.19：跨会话长期记忆（表 long_term_memories）。
+ * 与 SessionRecord.summary 区分：summary 只服务单个会话，本记录跨会话复用。
+ */
+export const LongTermMemorySchema = z.object({
+  id: z.string(),
+  /** 作用域；单用户学习项目默认 "default" */
+  scope: z.string(),
+  content: z.string(),
+  sourceSessionId: z.string().nullable(),
+  sourceTaskId: z.string().nullable(),
+  createdAt: IsoDateTimeSchema,
+  updatedAt: IsoDateTimeSchema,
+});
+
+/** GET /memories：默认列举当前服务配置的 scope */
+export const ListMemoriesQuerySchema = z.object({
+  scope: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+});
+
+export const ListMemoriesResponseSchema = z.object({
+  memories: z.array(LongTermMemorySchema),
+});
+
 export const GetSessionResponseSchema = z.object({
   session: SessionRecordSchema,
   tasks: z.array(TaskRecordSchema),

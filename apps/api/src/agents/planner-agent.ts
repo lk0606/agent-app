@@ -15,6 +15,18 @@ type LlmConversationMessage = {
 };
 
 /**
+ * E.19：一次任务要喂给 LLM 的上下文三件套。
+ * - sessionSummary：本会话旧消息的压缩（换会话即失效）
+ * - recentHistory：本会话最近 N 条原文
+ * - longTermMemory：跨会话记住的用户事实（来源是 long_term_memories 表）
+ */
+interface SessionContext {
+  sessionSummary: string | null;
+  recentHistory: LlmConversationMessage[];
+  longTermMemory: string[];
+}
+
+/**
  * E.12.x：受限专家无法完成时，通知 Supervisor 改派给 general 的内部控制信号。
  * 它只在同一次 `SupervisorAgent.plan()` 内被捕获，不能冒泡到 TaskRunner 变成任务失败。
  */
@@ -55,6 +67,17 @@ export class PlannerAgent implements Agent {
       toolMaxRetries?: number;
       toolRetryBaseDelayMs?: number;
       toolRetryMaxDelayMs?: number;
+      /**
+       * E.19：跨会话长期记忆。false = 不读也不注入（A/B 对照：新会话应记不住上一个会话）。
+       * 注意：remember_fact 工具是否注册由 create-agent-runtime 决定，两处开关共用同一个 env。
+       */
+      longTermMemoryEnabled?: boolean;
+      /** E.19：作用域；单用户学习项目默认 "default" */
+      longTermMemoryScope?: string;
+      /** E.19：最多注入多少条（新的优先） */
+      longTermMemoryMaxItems?: number;
+      /** E.19：注入片段字符预算；超出后丢弃更旧的记忆 */
+      longTermMemoryCharBudget?: number;
     },
   ) {}
 
@@ -64,9 +87,15 @@ export class PlannerAgent implements Agent {
    */
   async plan(request: AgentRequest, context: AgentContext): Promise<AgentResponse> {
     // 0. 有 session 时：旧消息 summarize + 最近 N 条原文，供本轮 LLM 上下文
-    const sessionContext = request.sessionId
+    const sessionOnlyContext = request.sessionId
       ? await this.buildSessionContext(request, context)
       : { recentHistory: [] as LlmConversationMessage[], sessionSummary: null as string | null };
+    // E.19：长期记忆与 session 无关，即使无 sessionId 的单次请求也注入；
+    // 每次任务开头读一次（不在循环内重复读，避免同一任务内记忆被中途写乱）
+    const sessionContext: SessionContext = {
+      ...sessionOnlyContext,
+      longTermMemory: await this.loadLongTermMemory(context),
+    };
     const toolCalls: AgentResponse["toolCalls"] = [];
     let finalAnswer = "";
     const streamedFlag = { value: false }; // answerWithTool 是否已推过 token（SSE 用）
@@ -142,6 +171,8 @@ export class PlannerAgent implements Agent {
       // A. 问 LLM：本轮要不要工具、调哪个
       const decision = await context.llm.plan({
         sessionSummary: sessionContext.sessionSummary,
+        // E.19：已记住的跨会话事实；客户端负责隔离包装后再拼 prompt
+        longTermMemory: sessionContext.longTermMemory,
         conversationHistory: sessionContext.recentHistory,
         userInput: request.input,
         tools: context.tools.map((tool) => ({
@@ -440,6 +471,9 @@ export class PlannerAgent implements Agent {
             input: toolInput,
             // E.8：把任务 AbortSignal 传给工具，wait 等可中断工具才能中途停下
             signal: context.signal,
+            // E.19：长期记忆工具据此记录来源（哪个任务/会话把这条事实写进来的）
+            taskId: request.taskId,
+            sessionId: request.sessionId ?? null,
           },
           {
             maxRetries: this.options.toolMaxRetries ?? 2,
@@ -672,7 +706,7 @@ export class PlannerAgent implements Agent {
     stepStartedAt: number;
     recordStep: (input: Omit<RecordPlannerStepInput, "taskId" | "step" | "createdAt">) => Promise<void>;
     toolCalls: AgentResponse["toolCalls"];
-    sessionContext: { sessionSummary: string | null; recentHistory: LlmConversationMessage[] };
+    sessionContext: SessionContext;
     streamedFlag: { value: boolean };
   }): Promise<string | null> {
     const {
@@ -819,7 +853,7 @@ export class PlannerAgent implements Agent {
   private async answerFromToolResult(
     context: AgentContext,
     request: AgentRequest,
-    sessionContext: { sessionSummary: string | null; recentHistory: LlmConversationMessage[] },
+    sessionContext: SessionContext,
     toolCall: { toolName: string; input: string; output: string },
     streamedFlag: { value: boolean },
     allowStream = true,
@@ -827,6 +861,8 @@ export class PlannerAgent implements Agent {
     return context.llm.answerWithTool(
       {
         sessionSummary: sessionContext.sessionSummary,
+        // E.19：答句阶段也能引用跨会话事实（例如工具结果只是中间步骤）
+        longTermMemory: sessionContext.longTermMemory,
         conversationHistory: sessionContext.recentHistory,
         userInput: request.input,
         toolName: toolCall.toolName,
@@ -964,6 +1000,54 @@ export class PlannerAgent implements Agent {
       nextRetryCount: reflectionRetryCount + 1,
     });
     return false;
+  }
+
+  /**
+   * E.19：读取跨会话长期记忆并按字符预算裁剪。
+   *
+   * 数据源：long_term_memories（由 remember_fact 工具写入），新的在前。
+   * 预算策略：**保新弃旧**——从最新一条开始累加，超出 charBudget 就停止。
+   * 非法例：记忆越攒越多却全量注入 → prompt 无限膨胀、旧偏好压过新偏好。
+   * 合法例：预算 1200 字符、每条约 20 字符 → 大约保留最近 60 条（还会被 maxItems 先截一次）。
+   */
+  private async loadLongTermMemory(context: AgentContext): Promise<string[]> {
+    if (this.options.longTermMemoryEnabled === false) {
+      return [];
+    }
+
+    const scope = this.options.longTermMemoryScope ?? "default";
+    const records = await context.memory.listLongTermMemories({
+      scope,
+      limit: this.options.longTermMemoryMaxItems ?? 20,
+    });
+
+    const charBudget = this.options.longTermMemoryCharBudget ?? 1200;
+    const selected: string[] = [];
+    let usedChars = 0;
+
+    for (const record of records) {
+      // +1 是注入时每条前面的换行分隔符，按实际拼装成本估算
+      const cost = record.content.length + 1;
+
+      if (usedChars + cost > charBudget) {
+        break;
+      }
+
+      selected.push(record.content);
+      usedChars += cost;
+    }
+
+    // 学习期观测：一眼看出「这次注入了几条、占多少字符」；无记忆时不打日志，避免噪音
+    if (selected.length > 0) {
+      context.logger.info("Long-term memory loaded", {
+        scope,
+        count: selected.length,
+        charCount: usedChars,
+        // 只打条数与字符数，不打正文：记忆可能含个人信息，日志不该整段落库
+      });
+    }
+
+    return selected;
   }
 
   /**
