@@ -21,6 +21,8 @@
     "smoke:cancel": "pnpm --filter @agent-app/api smoke:cancel",
     "smoke:confirm": "pnpm --filter @agent-app/api smoke:confirm",
     "smoke:metrics": "pnpm --filter @agent-app/api smoke:metrics",
+    "stream:pretty": "pnpm --filter @agent-app/api run --silent stream:pretty",
+    "task:summary": "pnpm --filter @agent-app/api run --silent task:summary",
     "start": "pnpm --filter @agent-app/api start",
     "start:server": "pnpm --filter @agent-app/api start:server",
     "task:replay": "pnpm --filter @agent-app/api task:replay",

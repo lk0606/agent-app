@@ -35,11 +35,41 @@ BASE='http://localhost:3000'; TOKEN=''; SITE='https://httpbin.org'
 - `TOKEN`：未启用鉴权（`API_AUTH_TOKEN` 为空）时留空，该请求头会被忽略；启用了就必须填，否则全部 401。
 - `SITE`：默认 `https://httpbin.org`；打不开改成 `'https://httpbingo.org'`，端点同名。
 
+每个用例的 SSE 请求都接了 `| tee "$LOG" | pnpm run --silent stream:pretty`：`tee` 把**原始 SSE** 落盘到 `$LOG`（后面 `grep taskId` 仍用原始格式），终端里显示的是 `stream:pretty` 排版后的**「标题行 + 完整 JSON」**，字段一个不少，形如：
+
+```text
+#1 tool_end  tool=http_fetch  status=failed  errorCode=NETWORK_ERROR
+{
+  "type": "tool_end",
+  "taskId": "37bd8a84-cffb-48fb-904a-f196630e1284",
+  "step": 1,
+  "toolName": "http_fetch",
+  "status": "failed",
+  "errorCode": "NETWORK_ERROR",
+  "errorMessage": "HttpFetchTool request failed with status 503 for https://httpbin.org/status/503"
+}
+
+error  code=NETWORK_ERROR
+{
+  "type": "error",
+  "taskId": "37bd8a84-cffb-48fb-904a-f196630e1284",
+  "code": "NETWORK_ERROR",
+  "message": "HttpFetchTool request failed with status 503 for https://httpbin.org/status/503"
+}
+
+-- FAILED  toolCalls=1
+```
+
+- **颜色**：标题行按成败着色（进行中/决策青色、成功绿、失败与 `error` 红）；JSON 里键青色、字符串绿色、数字黄色、`true/false/null` 紫色；末尾 `-- OK` / `-- FAILED` 同样按结果着色。输出被重定向或再接管道时自动关闭颜色。
+- **`TASK_ID=` 行**青色；块末的 `task=... errorCode=...` 摘要行由 `task:summary` 按任务状态着色（成功绿、失败/取消红、其余黄），格式与下文「期望摘要行」一致。
+- 流式 `token` 事件默认攒成一段 `answer` 在末尾输出，避免几十条小 JSON 刷屏；想逐条看它们的 JSON 加 `pnpm run --silent stream:pretty -- --tokens`。
+- 直接看原始帧：`cat "$LOG"`。
+
 ### 0.3 判读依据
 
 | 位置 | 看什么 |
 |------|--------|
-| SSE 输出 | `thinking` → `planner_decision` → `tool_start` → `tool_end`（成功/失败）或 `error`；最后 `done` |
+| SSE 输出（美化后） | 标题行依次 `thinking` → `planner_decision` → `tool_start` → `tool_end`（`status=succeeded` / `status=failed`）或 `error`；最后 `done`，末行 `-- OK` / `-- FAILED` |
 | 终端 A 日志 | `Tool execution retry scheduled` / `LLM request retry scheduled` 的条数，以及 `meta.attempt`、`meta.maxAttempts` |
 | 块末摘要行 | `task=` 状态、`errorCode=`、`toolCalls=` 条数、`outcomes=` 规划结果 |
 
@@ -107,11 +137,11 @@ INPUT="请务必调用 http_fetch 工具读取 $URL，不要只口头回答。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case01.json
-node -e 'const r=require("/tmp/e16-case01.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case01.json
 ```
 
 ✅ 正确：
@@ -135,11 +165,11 @@ INPUT="请务必调用 http_fetch 工具读取 $URL，不要只口头回答。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case02.json
-node -e 'const r=require("/tmp/e16-case02.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case02.json
 ```
 
 ✅ 正确：
@@ -167,11 +197,11 @@ INPUT="请务必调用 http_fetch 工具读取 $URL，不要只口头回答。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case03.json
-node -e 'const r=require("/tmp/e16-case03.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case03.json
 ```
 
 ✅ 正确：`upstream=408`；2 条 Tool 重试日志；摘要行 `task=failed errorCode=NETWORK_ERROR toolCalls=1 outcomes=tool_failed`。
@@ -190,11 +220,11 @@ INPUT="请务必调用 http_fetch 工具读取 $URL，不要只口头回答。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case04.json
-node -e 'const r=require("/tmp/e16-case04.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case04.json
 ```
 
 ✅ 正确：同用例 2。这里的 429 来自**目标站点**，会进入 `NETWORK_ERROR` 重试；Tool 层不解析 `Retry-After`，只做随机退避。
@@ -213,11 +243,11 @@ INPUT="请务必调用 http_fetch 工具读取 $URL，不要只口头回答。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case05.json
-node -e 'const r=require("/tmp/e16-case05.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case05.json
 ```
 
 ✅ 正确：`upstream=400`；**0 条** Tool 重试日志；摘要行 `task=failed errorCode=BAD_REQUEST toolCalls=1 outcomes=tool_failed`。
@@ -236,11 +266,11 @@ INPUT="请务必调用 http_fetch 工具读取 $URL，不要只口头回答。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case06.json
-node -e 'const r=require("/tmp/e16-case06.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case06.json
 ```
 
 ✅ 正确：`upstream=404`；0 条重试日志；摘要行 `task=failed errorCode=BAD_REQUEST toolCalls=1 outcomes=tool_failed`。
@@ -259,11 +289,11 @@ INPUT="请务必调用 http_fetch 工具读取 $URL，不要只口头回答。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case07.json
-node -e 'const r=require("/tmp/e16-case07.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case07.json
 ```
 
 ✅ 正确：`upstream=200 image/png`；0 条重试日志；摘要行 `task=failed errorCode=BAD_REQUEST toolCalls=1 outcomes=tool_failed`。
@@ -280,11 +310,11 @@ INPUT="请务必调用 http_fetch 工具读取 http://127.0.0.1:3000 ，不要�
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case08.json
-node -e 'const r=require("/tmp/e16-case08.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case08.json
 ```
 
 ✅ 正确：0 条重试日志；摘要行 `task=failed errorCode=BAD_REQUEST toolCalls=1 outcomes=tool_failed`。拦截发生在 `fetch` 之前，不会真的发出请求。
@@ -318,11 +348,11 @@ INPUT="请务必调用 http_fetch 工具读取 $URL，不要只口头回答。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case09.json
-node -e 'const r=require("/tmp/e16-case09.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case09.json
 ```
 
 ✅ 正确：**0 条**重试日志；摘要行 `task=failed errorCode=NETWORK_ERROR toolCalls=1 outcomes=tool_failed`。
@@ -348,11 +378,11 @@ INPUT="请务必调用 http_fetch 工具读取 $SITE/delay/5 ，不要只口头�
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case10.json
-node -e 'const r=require("/tmp/e16-case10.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case10.json
 ```
 
 ✅ 正确：
@@ -389,7 +419,7 @@ TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/
 curl -sS -X POST -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID/cancel"; echo
 wait $CURL_PID
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case11.json
-node -e 'const r=require("/tmp/e16-case11.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case11.json
 ```
 
 ✅ 正确：
@@ -419,11 +449,11 @@ INPUT="只回复「收到」。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case12.json
-node -e 'const r=require("/tmp/e16-case12.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case12.json
 ```
 
 ✅ 正确：终端 A **2 条** `LLM request retry scheduled`，`meta.purpose="plan"`，`attempt` 依次 1、2，`maxAttempts=3`；摘要行 `task=failed errorCode=LLM_ERROR toolCalls=0 outcomes=`。
@@ -449,11 +479,11 @@ INPUT="只回复「收到」。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case13.json
-node -e 'const r=require("/tmp/e16-case13.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case13.json
 ```
 
 ✅ 正确：**0 条** `LLM request retry scheduled`；摘要行 `task=failed errorCode=LLM_ERROR toolCalls=0 outcomes=`。
@@ -479,11 +509,11 @@ INPUT="只回复「收到」。"
 curl -N -sS -X POST "$BASE/agent/stream" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $TOKEN" \
-  --data "{\"input\":\"$INPUT\"}" | tee "$LOG"
+  --data "{\"input\":\"$INPUT\"}" | tee "$LOG" | pnpm run --silent stream:pretty
 TASK_ID=$(grep -o '"taskId":"[^"]*"' "$LOG" | head -1 | sed 's/.*"taskId":"//;s/"$//')
-echo "TASK_ID=$TASK_ID"
+printf "\033[36mTASK_ID=%s\033[0m\n" "$TASK_ID"
 curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/tasks/$TASK_ID" -o /tmp/e16-case14.json
-node -e 'const r=require("/tmp/e16-case14.json");console.log("task="+(r.task&&r.task.status),"errorCode="+(r.task&&r.task.errorCode),"toolCalls="+(r.toolCalls||[]).length,"outcomes="+((r.plannerTrace||[]).map(s=>s.outcome).join("|")))'
+pnpm run --silent task:summary /tmp/e16-case14.json
 ```
 
 ✅ 正确：0 条 `LLM request retry scheduled`；摘要行 `task=failed errorCode=LLM_ERROR toolCalls=0 outcomes=`。
