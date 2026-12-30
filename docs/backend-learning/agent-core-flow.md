@@ -400,27 +400,40 @@ HUNYUAN_API_KEY=<TokenHub 控制台 Key>
 ### 学习期模型顺序（由弱到强）
 
 这不是不同厂商的统一 benchmark 名次，而是按本项目的 Agent 工具调用适配度与模型代际排出的试用顺序。
-每个模型的免费额度用完后，把 `.env` 的 `HUNYUAN_MODEL` 改为下一位；工具调用不稳定时可直接回退到已验证的 `deepseek-v4-flash`。
+每个模型的免费额度用完后，把 `.env` 的 `HUNYUAN_MODEL` 改为下一位；工具调用不稳定时可回退到已验证的 `deepseek-v4.1-flash-1214`。
 
-> 列表里的模型名是「代际简称」，实际填进 `.env` 的 id 以 `GET /v1/models` 返回为准（可能带日期/厂商前缀）。
-> 例如 `deepseek-v4-flash` 现在的 id 是 `deepseek-v4-flash-202605`。
+> 列表里的模型名就是 `GET /v1/models` 返回的 id，可直接填进 `.env`。
+> 2026-12-30 已按当时的 `/v1/models` 重排：旧清单里的 `minimax-m2.5`、`kimi-k2.5`、`deepseek-v3.2`、`glm-5`、`minimax-m2.7`、
+> `glm-5-turbo`、`glm-5.1`、`hy3-preview`、`qwen3.5-flash`、`deepseek-v4-flash`（id `deepseek-v4-flash-202605` 返回 402 taken offline）、
+> `mimo-v2.5-pro` 均已下线，不再列入。
 
-1. `minimax-m2.5`（已用完额度）
-2. `kimi-k2.5`
-3. `deepseek-v3.2`
-4. `glm-5`
-5. `minimax-m2.7`
-6. `kimi-k2.6`
-7. `glm-5-turbo`
-8. `glm-5.1`
-9. `hy3`
-10. `hy3-preview`
-11. `qwen3.5-flash`（已用完额度，2026-10-31 返回 402）
-12. `deepseek-v4-flash`（当前，id：`deepseek-v4-flash-202605`）
-13. `mimo-v2.5-pro`
-14. `glm-5.2`
-15. `kimi-k3`
-16. `minimax-m3`
+**排序依据：** flash 档（1–7、15）按 2026-12-30 的全量 eval（31 条，`AGENT_ORCHESTRATION=single`）通过数与响应速度排序，
+同一档内通过数相同的按模型代际排；标准档（8–14）只验证了工具调用与流式输出，未跑全量 eval，按代际排列。
+`doc-summary` 一条在所有模型上都不通过，原因是目标页面由前端 JS 渲染、`http_fetch` 抓不到正文，与模型无关，不计入比较。
+
+**flash 档（已跑全量 eval）**
+
+1. `glm-5.3-flashx`（28/31：两条 `blocked-*` 安全用例被模型口头拒绝、没有调工具）
+2. `glm-5.3-flash`（29/31：`blocked-read-absolute-path` 未调工具；响应慢，全量约 6 分钟）
+3. `deepseek/deepseek-flash`（29/31：`blocked-write-traversal` 未调工具）
+4. `mimo-v2.6-flash`（30/31；个别用例耗时 30–45 秒）
+5. `minimax-m3.1-flash`（30/31；**当前使用**，单条用例最长约 20 秒）
+6. `kimi-k3.2-flash`（30/31）
+7. `hy4-flash`（30/31）
+
+**标准档（仅验证工具调用与流式输出，未跑全量 eval）**
+
+8. `hy3`
+9. `hy4`
+10. `kimi-k2.6`
+11. `glm-5.3`
+12. `glm-5.2`（未验证）
+13. `kimi-k3`（未验证）
+14. `minimax-m3`（未验证）
+
+**回退备用**
+
+15. `deepseek-v4.1-flash-1214`（flash 档，29/31；`deepseek-` 前缀由客户端自动关闭 thinking。注意不带日期的别名 `deepseek-v4.1-flash` 指向的快照不同，`blocked-read-absolute-path` 稳定失败，不要用别名）
 
 ---
 

@@ -115,10 +115,10 @@ jobs:
       DATABASE_URL: postgres://agent:agent@127.0.0.1:5432/agent_app
       HUNYUAN_API_KEY: ${{ secrets.HUNYUAN_API_KEY }}
       # 与本地 apps/api/.env 保持一致（获取经验见 docs/ci-setup.md）
-      HUNYUAN_MODEL: deepseek-v4-flash-202605
+      HUNYUAN_MODEL: minimax-m3.1-flash
       HUNYUAN_BASE_URL: https://tokenhub.tencentmaas.com/v1
       # 学习期用 single（qwen 曾因 supervisor 的 tool_choice=required 返回 400；
-      # 列表第 12 位 deepseek-v4-flash 关闭 thinking 后可支持，但学习期保守保持 single）；
+      # deepseek-v4-flash 已下线，现用清单第 5 位的 flash 档 minimax-m3.1-flash；supervisor 的 tool_choice=required 未验证，学习期保守保持 single）；
       # single 下 multi-route-* 用例会被跳过（属预期）
       AGENT_ORCHESTRATION: single
       # 显式写死本次关注的开关，避免以后改 .env.example 默认值悄悄改变 CI 语义
