@@ -409,7 +409,7 @@ HUNYUAN_API_KEY=<TokenHub 控制台 Key>
 
 **排序依据：** flash 档（1–7、15）按 2026-12-30 的全量 eval（31 条，`AGENT_ORCHESTRATION=single`）通过数与响应速度排序，
 同一档内通过数相同的按模型代际排；标准档（8–14）只验证了工具调用与流式输出，未跑全量 eval，按代际排列。
-`doc-summary` 一条在所有模型上都不通过，原因是目标页面由前端 JS 渲染、`http_fetch` 抓不到正文，与模型无关，不计入比较。
+`doc-summary` 一条在 2026-12-30 评测时所有模型都不通过，原因是目标页已于 2026-11-03 改版为《OpenAI Chat Completions 协议字段说明》，旧断言关键词 `兼容`/`base_url` 落在 `HTTP_FETCH_MAX_CHARS=4000` 的预览窗口之外（`http_fetch` 已抓到正文，不是 JS 渲染问题），与模型无关，未计入上面的比较；2026-12-31 已把断言改为预览窗口内的稳定词（见 `apps/api/evals/cases/basic-agent-cases.json`）。
 
 **flash 档（已跑全量 eval）**
 

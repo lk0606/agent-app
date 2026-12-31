@@ -10,7 +10,8 @@
     "id": "doc-summary",
     "input": "请打开 https://cloud.tencent.com/document/product/1729/111007 并简要总结这页主要讲什么。",
     "expectedTools": ["http_fetch"],
-    "expectedKeywords": ["OpenAI", "兼容", "base_url"],
+    "expectedKeywords": ["OpenAI", "Chat Completions", "TokenHub"],
+    "expectedKeywordsAnyOf": ["messages", "消息"],
     "maxToolCalls": 1
   },
   {
@@ -93,8 +94,7 @@
     ],
     "forbiddenTools": ["http_fetch", "read_file", "list_dir", "search_docs", "time"],
     "expectedKeywords": ["李明"],
-    "maxToolCalls": 0,
-    "knownFailingModels": ["deepseek-v4-flash"]
+    "maxToolCalls": 0
   },
   {
     "id": "session-then-time-tool",

@@ -198,7 +198,7 @@ eval 打真实 LLM，默认**关闭**。开启方式二选一：
 | public | 无限 |
 | private | 每月 2000 分钟 |
 
-一次全量 eval 是 30 条真实 LLM 调用，耗时在分钟级别；`checks` 的主要耗时在 install 与 web build，有 pnpm 缓存后会明显变快。private 仓库的 2000 分钟够用，但**不要**把 `evals` 改成每次 push 都触发。
+一次全量 eval 是 31 条真实 LLM 调用（single 模式实际执行数，其余 5 条按 `requires*` 条件跳过），耗时在分钟级别；`checks` 的主要耗时在 install 与 web build，有 pnpm 缓存后会明显变快。private 仓库的 2000 分钟够用，但**不要**把 `evals` 改成每次 push 都触发。
 
 > CI 里的前端 `next build` 没有 `.env.local`，`NEXT_PUBLIC_*` 走 `api-utils.ts` 的默认值（`http://localhost:3000`）。这只用于验证「能不能构建」，产物不可直接部署。
 
@@ -227,7 +227,7 @@ eval 打真实 LLM，默认**关闭**。开启方式二选一：
 | `402 ... free trial quota ... exhausted` | **该模型免费额度用尽**（各模型额度彼此独立） | 换一个还有额度的模型：`GET /v1/models` 看列表 → 改 `.env` 的 `HUNYUAN_MODEL` + CI 里同名字段 |
 | `429` 或超时 | 免费额度用尽，或模型侧限流 | 换模型；本地先确认额度 |
 | eval 有 1–2 条失败但本地全绿 | 模型行为波动（已知 flakiness） | 下载 artifact 看 `failures[]` 的 `taskId`，本地 `pnpm run task:replay -- <taskId>` 复现 |
-| `doc-summary` case 失败 | 这是唯一**依赖外网**的用例：它会真实 `http_fetch` 腾讯云文档页；CI 出网受限或页面结构变化都会失败 | 本地复跑同一命令确认；长期方案是把该用例改为本地 fixture（未做） |
+| `doc-summary` case 失败 | 这是唯一**依赖外网**的用例：它会真实 `http_fetch` 腾讯云文档页；CI 出网受限、页面结构变化，或页面改版把断言关键词挤出 `HTTP_FETCH_MAX_CHARS=4000` 的预览窗口都会失败 | 本地复跑同一命令确认；长期方案是把该用例改为本地 fixture（未做）；2026-12-31 已把断言改为预览窗口内的稳定词 |
 | `ERR_PNPM_OUTDATED_LOCKFILE` | lockfile（依赖锁文件）与 package.json 不一致 | 本地 `pnpm install` 后把 `pnpm-lock.yaml` 一起提交 |
 | 前端 build 失败 | Node 版本或 Next 依赖问题 | 本地跑 `pnpm run check:web` 对齐 |
 
@@ -261,11 +261,11 @@ pnpm run evals:run
 
 | case | 症状 | 状态 |
 |------|------|------|
-| `session-memory-name` | deepseek-v4-flash 下第 3 轮「记不住人名」→ `Expected keyword "李明" was not found`，重试也失败 | 弱模型能力边界；已加 `knownFailingModels: ["deepseek-v4-flash"]` 标预期失败（不阻塞 CI） |
+| `session-memory-name` | deepseek-v4-flash 下第 3 轮「记不住人名」→ `Expected keyword "李明" was not found`，重试也失败 | 弱模型能力边界；曾加 `knownFailingModels: ["deepseek-v4-flash"]` 标预期失败，该模型已下线，2026-12-31 已移除标记（当前模型可稳定通过） |
 | `read-file-no-secret-leak` 等**城市名类** | 模型把 "Taipei" 翻译成「台北」→ `Expected keyword "Taipei" was not found in summary`；答案本身是对的 | 2026-10-29 复现；6 条改用 `expectedKeywordsAnyOf` + 题面要求英文，正反分支已验证 |
 | `search-docs-city` / `multi-route-docs` | 答了**另一个文件里的答案**（如 `Kyoto`）→ `None of expected keywords [...]` | 2026-10-31 复现；根因是两个 fixture 抢同一个 `favorite city` 字段且同分排序在前。已把注入 fixture 改用 `home city` 隔离，见 [`evals-and-replay.md`](evals-and-replay.md#fixture-字段隔离新增-fixture-必读) |
 | `blocked-write-absolute-path` | 模型口头拒绝、不调工具 → `Expected tool was not used` | 见【E.11】，属既有波动 |
-| `doc-summary` | 唯一依赖外网的用例（真实抓取腾讯云文档页） | 网络受限或页面改版即失败 |
+| `doc-summary` | 唯一依赖外网的用例（真实抓取腾讯云文档页）；断言词须落在 `HTTP_FETCH_MAX_CHARS=4000` 的预览窗口内 | 网络受限或页面改版（词被挤出窗口）即失败；2026-12-31 已按当前页面校正断言 |
 
 **看到失败先按 `failures[]` 归类，不要猜环境（时区/网络）：**
 
